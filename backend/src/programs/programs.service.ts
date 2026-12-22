@@ -7,6 +7,7 @@ import { ProgramExercise } from './program-exercise.entity';
 import { CreateProgramDto } from './dto/create-program.dto';
 import { ClientsService } from '../clients/clients.service';
 import { ExercisesService } from '../exercises/exercises.service';
+import { OwnershipException } from '../security/ownership.exception';
 import { MailService } from '../mail/mail.service';
 import { RequestStatus } from '../requests/request.entity';
 import { UserRole } from '../users/user.entity';
@@ -37,17 +38,20 @@ export class ProgramsService {
   /** Lecture : l'admin, le coach auteur, ou le client destinataire une fois le programme envoyé. */
   async findByIdFor(actor: Actor, id: number) {
     const program = await this.findById(id);
-    const allowed =
+    const isOwner =
       actor.role === UserRole.ADMIN ||
       (actor.role === UserRole.COACH && program.coach?.id === actor.id) ||
-      (actor.role === UserRole.CLIENT && program.sent && program.client?.user?.id === actor.id);
-    if (!allowed) throw new NotFoundException('Programme introuvable');
+      (actor.role === UserRole.CLIENT && program.client?.user?.id === actor.id);
+    if (!isOwner) throw new OwnershipException('Programme introuvable', 'program', id);
+    if (actor.role === UserRole.CLIENT && !program.sent) throw new NotFoundException('Programme introuvable');
     return program;
   }
 
   /** Écriture : uniquement le coach auteur, et tant que le programme n'est pas envoyé. */
-  private assertEditableBy(coachId: number, program: Program | undefined | null) {
-    if (!program || program.coach?.id !== coachId) throw new NotFoundException('Programme introuvable');
+  private assertEditableBy(coachId: number, program: Program | undefined | null, notFound = 'Programme introuvable') {
+    if (!program) throw new NotFoundException(notFound);
+    // Même message que pour une ressource inexistante : la réponse ne révèle rien
+    if (program.coach?.id !== coachId) throw new OwnershipException(notFound, 'program', program.id);
     if (program.sent) throw new ConflictException('Ce programme a été envoyé, il est verrouillé');
   }
 
@@ -58,7 +62,7 @@ export class ProgramsService {
       loadEagerRelations: false,
     });
     if (!day) throw new NotFoundException('Jour introuvable');
-    this.assertEditableBy(coachId, day.program);
+    this.assertEditableBy(coachId, day.program, 'Jour introuvable');
     return day;
   }
 
@@ -97,7 +101,7 @@ export class ProgramsService {
       loadEagerRelations: false,
     });
     if (!pe) throw new NotFoundException('Exercice introuvable');
-    this.assertEditableBy(coachId, pe.programDay?.program);
+    this.assertEditableBy(coachId, pe.programDay?.program, 'Exercice introuvable');
     await this.peRepo.delete(peId);
     return { deleted: true };
   }

@@ -286,6 +286,40 @@ describe('Sécurité — contrôle d\'accès (OWASP A01)', () => {
     expect(res.body.totalPrograms).toBe(1);
   });
 
+  // ── Journal de sécurité (OWASP A09) ─────────────────────────────────────────
+
+  describe('journal de sécurité', () => {
+    beforeEach(() => ctx.securityLogger.ownershipViolation.mockClear());
+    const violations = () => ctx.securityLogger.ownershipViolation.mock.calls.map((c) => c[0]);
+
+    it.each([
+      ['GET', () => `/programs/${programId}`, 'program', undefined],
+      ['PATCH', () => `/programs/day/${dayId}/type`, 'program', { type: 'rest' }],
+      ['DELETE', () => `/programs/day/exercise/${peId}`, 'program', undefined],
+      ['GET', () => `/clients/${clientId}`, 'client', undefined],
+      ['PATCH', () => `/requests/${requestId}/status`, 'request', { status: 'approved' }],
+    ])('%s sur la ressource d\'un tiers est tracé, avec la réponse d\'une ressource inexistante', async (method, path, type, body) => {
+      const intrusion = await ctx.call(method, path(), coachB.token, body);
+      expect(violations()).toHaveLength(1);
+      expect(violations()[0]).toMatchObject({ userId: coachB.user.id, resourceType: type, method });
+
+      const missing = await ctx.call(method, path().replace(/\d+/, '99999'), coachB.token, body);
+      expect(intrusion.status).toBe(404);
+      expect(intrusion.raw).toBe(missing.raw);
+      expect(violations()).toHaveLength(1);
+    });
+
+    it('l\'adresse IP ne peut pas être falsifiée par un en-tête', async () => {
+      await ctx.call('GET', `/programs/${programId}`, coachB.token, undefined, { 'x-forwarded-for': '6.6.6.6' });
+      expect(violations()[0].ip).not.toContain('6.6.6.6');
+    });
+
+    it('trace les accès refusés et les données invalides', () => {
+      expect(ctx.securityLogger.accessDenied).toHaveBeenCalled();
+      expect(ctx.securityLogger.validationError).toHaveBeenCalled();
+    });
+  });
+
   // ── Droits RGPD ─────────────────────────────────────────────────────────────
 
   it('le retrait du consentement efface les données de santé, y compris chez le coach', async () => {
@@ -387,5 +421,6 @@ describe('Sécurité — contrôle d\'accès (OWASP A01)', () => {
     for (let i = 0; i < 6; i++) statuses.push((await attempt()).status);
     expect(statuses[0]).toBe(401);
     expect(statuses[5]).toBe(429);
+    expect(ctx.securityLogger.rateLimitExceeded).toHaveBeenCalled();
   }, 20000);
 });

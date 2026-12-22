@@ -4,6 +4,7 @@ import { In, Repository } from 'typeorm';
 import { Client } from './client.entity';
 import { CreateClientDto } from './dto/create-client.dto';
 import { RequestStatus } from '../requests/request.entity';
+import { OwnershipException } from '../security/ownership.exception';
 import { User } from '../users/user.entity';
 
 /** Statuts qui donnent à un coach le droit de consulter la fiche d'un client. */
@@ -43,7 +44,13 @@ export class ClientsService {
       where: { id: clientId, requests: { coach: { id: coachId }, status: In(statuses) } },
       relations: ['user'],
     });
-    if (!client) throw new NotFoundException('Client introuvable');
+    if (!client) {
+      // Requêtes faites seulement en cas de refus, pour distinguer une intrusion d'une erreur
+      const exists = await this.clientRepo.count({ where: { id: clientId } });
+      const solicited = await this.clientRepo.count({ where: { id: clientId, requests: { coach: { id: coachId } } } });
+      if (exists && !solicited) throw new OwnershipException('Client introuvable', 'client', clientId);
+      throw new NotFoundException('Client introuvable');
+    }
     return client;
   }
 

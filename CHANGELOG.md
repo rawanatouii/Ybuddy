@@ -2,6 +2,12 @@
 
 Format [Keep a Changelog](https://keepachangelog.com/fr/), versionnement [SemVer](https://semver.org/lang/fr/).
 
+## [1.2.1] - Décembre 2026
+
+### Sécurité
+- Journal de sécurité Winston (OWASP A09) : connexions, refus, force brute, violations de propriété
+- Réponse strictement identique pour un jour ou un exercice inexistant et pour celui d'un tiers
+
 ## [1.2.0] - Décembre 2026
 
 ### Sécurité
