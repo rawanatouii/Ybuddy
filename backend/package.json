@@ -70,7 +70,7 @@
     "@nestjs/testing": "^10.0.0",
     "@types/bcryptjs": "^2.4.6",
     "@types/jest": "^30.0.0",
-    "@types/node": "^20.0.0",
+    "@types/node": "^20.19.43",
     "@types/nodemailer": "^6.4.24",
     "@types/passport-jwt": "^3.0.0",
     "jest": "^30.4.2",
