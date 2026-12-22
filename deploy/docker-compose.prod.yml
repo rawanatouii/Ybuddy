@@ -23,6 +23,8 @@ services:
     build: ../backend
     restart: unless-stopped
     env_file: .env
+    volumes:
+      - api_logs:/app/logs # le journal de sécurité survit aux déploiements
     environment:
       NODE_ENV: production
       DB_HOST: db
@@ -53,5 +55,6 @@ services:
         condition: service_healthy
 
 volumes:
+  api_logs:
   db_data:
   caddy_data:

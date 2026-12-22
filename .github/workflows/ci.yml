@@ -81,6 +81,12 @@ jobs:
           cat api.log; exit 1
       - name: Scénarios d'attaque
         run: node scripts/smoke-security.mjs
+      - name: Le journal de sécurité a tracé les attaques
+        run: |
+          for event in OWNERSHIP_VIOLATION ACCESS_DENIED AUTH_LOGIN_FAILURE RATE_LIMIT_EXCEEDED; do
+            grep -q "$event" backend/logs/security.log || { echo "absent : $event"; exit 1; }
+          done
+          ! grep -E 'Entrainement#2026|[a-z0-9-]{2,}@example.com' backend/logs/security.log
       - name: Journal de l'API
         if: always()
         run: tail -n 60 backend/api.log

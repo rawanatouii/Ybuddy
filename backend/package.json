@@ -1,6 +1,6 @@
 {
   "name": "ybuddy-backend",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "scripts": {
     "build": "nest build",
     "start": "nest start",
@@ -62,7 +62,8 @@
     "reflect-metadata": "^0.1.13",
     "rxjs": "^7.8.0",
     "swagger-ui-express": "^5.0.1",
-    "typeorm": "^0.3.0"
+    "typeorm": "^0.3.0",
+    "winston": "^3.19.0"
   },
   "devDependencies": {
     "@nestjs/cli": "^10.0.0",

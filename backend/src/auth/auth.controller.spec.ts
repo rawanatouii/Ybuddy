@@ -41,9 +41,9 @@ describe('AuthController', () => {
         name: 'Agathe',
       };
 
-      const result = await controller.register(dto);
+      const result = await controller.register(dto, { ip: '127.0.0.1' });
 
-      expect(mockAuthService.register).toHaveBeenCalledWith(dto);
+      expect(mockAuthService.register).toHaveBeenCalledWith(dto, '127.0.0.1');
       expect(result).toEqual(fakeToken);
     });
   });
@@ -55,9 +55,9 @@ describe('AuthController', () => {
       mockAuthService.login.mockResolvedValue(fakeToken);
 
       const dto = { email: 'test@ybuddy.com', password: 'motdepasse123' };
-      const result = await controller.login(dto);
+      const result = await controller.login(dto, { ip: '127.0.0.1' });
 
-      expect(mockAuthService.login).toHaveBeenCalledWith(dto);
+      expect(mockAuthService.login).toHaveBeenCalledWith(dto, '127.0.0.1');
       expect(result).toEqual(fakeToken);
     });
   });

@@ -6,6 +6,7 @@ import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import { User, UserRole } from '../users/user.entity';
 import * as bcrypt from 'bcryptjs';
 import { MailService } from '../mail/mail.service';
+import { SecurityLoggerService } from '../security/security-logger.service';
 
 // ── Mock repository ────────────────────────────────────────────────────────────
 const mockUser: User = {
@@ -32,6 +33,8 @@ const mockRepo = {
   update: jest.fn(),
 };
 
+const IP = '127.0.0.1';
+const mockSecurityLogger = { loginSuccess: jest.fn(), loginFailure: jest.fn(), registerSuccess: jest.fn() };
 const mockMail = { enabled: false, sendVerification: jest.fn() };
 
 const mockJwtService = {
@@ -49,6 +52,7 @@ describe('AuthService', () => {
         { provide: getRepositoryToken(User), useValue: mockRepo },
         { provide: JwtService, useValue: mockJwtService },
         { provide: MailService, useValue: mockMail },
+        { provide: SecurityLoggerService, useValue: mockSecurityLogger },
       ],
     }).compile();
 
@@ -71,7 +75,7 @@ describe('AuthService', () => {
       mockRepo.create.mockReturnValue({ ...mockUser, email: dto.email });
       mockRepo.save.mockResolvedValue({ ...mockUser, email: dto.email });
 
-      const result = await service.register(dto);
+      const result = await service.register(dto, IP);
 
       expect(mockRepo.findOne).toHaveBeenCalledWith({ where: { email: dto.email } });
       expect(mockRepo.save).toHaveBeenCalledTimes(1);
@@ -84,7 +88,7 @@ describe('AuthService', () => {
       mockRepo.create.mockImplementation((data) => ({ ...mockUser, ...data }));
       mockRepo.save.mockImplementation((user) => Promise.resolve(user));
 
-      await service.register(dto);
+      await service.register(dto, IP);
 
       const createArg = mockRepo.create.mock.calls[0][0];
       expect(createArg.slug).toMatch(/^user-\d+-[a-z0-9]+$/);
@@ -95,7 +99,7 @@ describe('AuthService', () => {
       mockRepo.create.mockImplementation((data) => ({ ...mockUser, ...data }));
       mockRepo.save.mockImplementation((user) => Promise.resolve(user));
 
-      await service.register({ ...dto, slug: 'mon-slug-perso' });
+      await service.register({ ...dto, slug: 'mon-slug-perso' }, IP);
 
       const createArg = mockRepo.create.mock.calls[0][0];
       expect(createArg.slug).toBe('mon-slug-perso');
@@ -106,7 +110,7 @@ describe('AuthService', () => {
       mockRepo.create.mockImplementation((data) => ({ ...mockUser, ...data }));
       mockRepo.save.mockImplementation((user) => Promise.resolve(user));
 
-      await service.register(dto);
+      await service.register(dto, IP);
 
       const createArg = mockRepo.create.mock.calls[0][0];
       const isHashed = await bcrypt.compare(dto.password, createArg.password);
@@ -116,14 +120,14 @@ describe('AuthService', () => {
     it('lève ConflictException si l\'email est déjà utilisé', async () => {
       mockRepo.findOne.mockResolvedValue(mockUser);
 
-      await expect(service.register(dto)).rejects.toThrow(ConflictException);
+      await expect(service.register(dto, IP)).rejects.toThrow(ConflictException);
       expect(mockRepo.save).not.toHaveBeenCalled();
     });
 
     it('lève ConflictException si le slug est déjà pris', async () => {
       mockRepo.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce(mockUser);
 
-      await expect(service.register({ ...dto, slug: 'jeanne-coach' })).rejects.toThrow(ConflictException);
+      await expect(service.register({ ...dto, slug: 'jeanne-coach' }, IP)).rejects.toThrow(ConflictException);
       expect(mockRepo.save).not.toHaveBeenCalled();
     });
 
@@ -132,7 +136,7 @@ describe('AuthService', () => {
       mockRepo.create.mockImplementation((data) => ({ ...mockUser, ...data }));
       mockRepo.save.mockImplementation((user) => Promise.resolve(user));
 
-      await service.register(dto);
+      await service.register(dto, IP);
 
       expect(bcrypt.getRounds(mockRepo.create.mock.calls[0][0].password)).toBe(12);
     });
@@ -142,7 +146,7 @@ describe('AuthService', () => {
       mockRepo.create.mockImplementation((data) => ({ ...mockUser, ...data }));
       mockRepo.save.mockRejectedValue({ code: 'ER_DUP_ENTRY' });
 
-      await expect(service.register(dto)).rejects.toThrow(ConflictException);
+      await expect(service.register(dto, IP)).rejects.toThrow(ConflictException);
     });
   });
 
@@ -156,7 +160,7 @@ describe('AuthService', () => {
       const result = await service.login({
         email: 'coach@ybuddy.com',
         password: 'motdepasse123',
-      });
+      }, IP);
 
       expect(result).toHaveProperty('access_token', 'mock.jwt.token');
       expect(result.user.email).toBe('coach@ybuddy.com');
@@ -167,8 +171,9 @@ describe('AuthService', () => {
       mockRepo.findOne.mockResolvedValue(null);
 
       await expect(
-        service.login({ email: 'inconnu@ybuddy.com', password: 'motdepasse123' }),
+        service.login({ email: 'inconnu@ybuddy.com', password: 'motdepasse123' }, IP),
       ).rejects.toThrow(UnauthorizedException);
+      expect(mockSecurityLogger.loginFailure).toHaveBeenCalledTimes(1);
     });
 
     it('lève UnauthorizedException si le mot de passe est incorrect', async () => {
@@ -176,8 +181,9 @@ describe('AuthService', () => {
       mockRepo.findOne.mockResolvedValue({ ...mockUser, password: hash });
 
       await expect(
-        service.login({ email: 'coach@ybuddy.com', password: 'mauvais' }),
+        service.login({ email: 'coach@ybuddy.com', password: 'mauvais' }, IP),
       ).rejects.toThrow(UnauthorizedException);
+      expect(mockSecurityLogger.loginFailure).toHaveBeenCalledTimes(1);
     });
 
     it('ne retourne jamais le mot de passe hashé dans la réponse', async () => {
@@ -187,7 +193,7 @@ describe('AuthService', () => {
       const result = await service.login({
         email: 'coach@ybuddy.com',
         password: 'motdepasse123',
-      });
+      }, IP);
 
       expect(result.user).not.toHaveProperty('password');
     });
