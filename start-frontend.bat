@@ -1,4 +1,4 @@
 @echo off
 cd frontend
-npm install
+call npm install
 npm run dev

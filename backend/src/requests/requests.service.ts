@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Request, RequestStatus } from './request.entity';
@@ -17,28 +17,28 @@ export class RequestsService {
 
   async create(userId: number, coachSlug: string) {
     const client = await this.clientsService.findByUser(userId);
-    if (!client) throw new NotFoundException('Complete your profile first');
+    if (!client) throw new NotFoundException('Complétez votre profil avant de postuler');
+    if (!client.healthConsentAt) {
+      throw new BadRequestException('Le consentement au traitement des données de santé est obligatoire');
+    }
     const coach = await this.usersService.findBySlug(coachSlug);
-    if (!coach) throw new NotFoundException('Coach not found');
+    if (!coach) throw new NotFoundException('Coach introuvable');
 
+    // Règle métier : une seule demande par couple client / coach
     const existing = await this.requestRepo.findOne({
       where: { client: { id: client.id }, coach: { id: coach.id } },
+      relations: ['coach'],
     });
     if (existing) return existing;
 
-    const req = this.requestRepo.create({ client, coach, status: RequestStatus.PENDING });
-    const saved = await this.requestRepo.save(req);
-
-    await this.mailService.sendCoachNewRequest(
-      coach.email,
-      coach.name || coach.publicProfileName,
-      client.name,
+    const saved = await this.requestRepo.save(
+      this.requestRepo.create({ client, coach, status: RequestStatus.PENDING }),
     );
-
+    await this.mailService.notifyNewRequest(coach.email);
     return saved;
   }
 
-  async findByCoach(coachId: number) {
+  findByCoach(coachId: number) {
     return this.requestRepo.find({
       where: { coach: { id: coachId } },
       relations: ['client', 'client.user'],
@@ -56,15 +56,23 @@ export class RequestsService {
     });
   }
 
-  async updateStatus(id: number, status: RequestStatus, coachId: number) {
-    const req = await this.requestRepo.findOne({ where: { id }, relations: ['coach'] });
-    if (!req) throw new NotFoundException('Request not found');
-    if (req.coach.id !== coachId) throw new ForbiddenException('Not your request');
-    req.status = status;
-    return this.requestRepo.save(req);
+  /** Seul le coach destinataire peut répondre, et une seule fois. */
+  async updateStatus(coachId: number, id: number, status: RequestStatus) {
+    const request = await this.requestRepo.findOne({
+      where: { id, coach: { id: coachId } },
+      relations: ['client', 'client.user', 'coach'],
+    });
+    if (!request) throw new NotFoundException('Demande introuvable');
+    if (request.status !== RequestStatus.PENDING) {
+      throw new ConflictException('Cette demande a déjà reçu une réponse');
+    }
+    request.status = status;
+    const saved = await this.requestRepo.save(request);
+    await this.mailService.notifyRequestStatus(request.client.user?.email, status === RequestStatus.APPROVED);
+    return saved;
   }
 
   findAll() {
-    return this.requestRepo.find({ relations: ['client', 'client.user', 'coach'] });
+    return this.requestRepo.find({ relations: ['client', 'coach'] });
   }
 }

@@ -1,10 +1,11 @@
-import { Controller, Get, Delete, Param, ParseIntPipe, Request as Req, UseGuards } from '@nestjs/common';
+import { Controller, Delete, Get, Param, ParseIntPipe, Request, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { AdminService } from './admin.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { UserRole } from '../users/user.entity';
+import { toAdminUser } from '../common/views';
 
 @ApiTags('Admin')
 @Controller('admin')
@@ -26,17 +27,16 @@ export class AdminController {
   @ApiOperation({ summary: 'Get all users (Admin only)' })
   @ApiResponse({ status: 200, description: 'Returns list of all users' })
   @ApiResponse({ status: 403, description: 'Forbidden - Admin access required' })
-  getUsers() {
-    return this.adminService.getAllUsers();
+  async getUsers() {
+    return (await this.adminService.getAllUsers()).map(toAdminUser);
   }
 
   @Delete('users/:id')
-  @ApiOperation({ summary: 'Delete a user and their related data (Admin only)' })
-  @ApiResponse({ status: 200, description: 'User deleted' })
-  @ApiResponse({ status: 400, description: 'Cannot delete your own account' })
-  @ApiResponse({ status: 404, description: 'User not found' })
-  deleteUser(@Param('id', ParseIntPipe) id: number, @Req() req) {
-    return this.adminService.deleteUser(id, req.user.id);
+  @ApiOperation({ summary: 'Supprimer un compte et toutes ses données (Admin)' })
+  @ApiResponse({ status: 400, description: 'Un administrateur ne peut pas supprimer son propre compte' })
+  @ApiResponse({ status: 404, description: 'Compte introuvable' })
+  deleteUser(@Request() req, @Param('id', ParseIntPipe) id: number) {
+    return this.adminService.deleteUser(req.user.id, id);
   }
 }
 

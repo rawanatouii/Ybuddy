@@ -4,6 +4,3 @@ coverage/
 .env
 *.pptx
 backups/
-*.pdf
-*.docx
-*.zip

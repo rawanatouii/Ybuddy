@@ -45,6 +45,10 @@ export class Client {
   @Column({ nullable: true })
   workoutFrequency: number;
 
+  /** Date du consentement explicite au traitement des données de santé (RGPD art. 9). */
+  @Column({ nullable: true, type: 'datetime' })
+  healthConsentAt: Date;
+
   @OneToMany(() => Request, (req) => req.client)
   requests: Request[];
 

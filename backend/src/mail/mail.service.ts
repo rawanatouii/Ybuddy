@@ -2,79 +2,86 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 
+/**
+ * Notifications par e-mail (SMTP, Brevo en production).
+ * - Aucune donnée de santé dans les messages : seulement un lien vers l'espace connecté.
+ * - Une panne SMTP est journalisée mais ne bloque jamais l'action métier.
+ * - Sans SMTP_HOST (développement), l'envoi est simulé dans les logs.
+ */
 @Injectable()
 export class MailService {
-  private readonly logger = new Logger(MailService.name);
-  private transporter: nodemailer.Transporter;
+  private readonly logger = new Logger('Mail');
+  private readonly transporter: any;
+  private readonly from: string;
+  private readonly appUrl: string;
 
-  constructor(private config: ConfigService) {
-    this.transporter = nodemailer.createTransport({
-      host: this.config.get('SMTP_HOST'),
-      port: +this.config.get('SMTP_PORT', '587'),
-      secure: this.config.get('SMTP_SECURE') === 'true',
-      auth: {
-        user: this.config.get('SMTP_USER'),
-        pass: this.config.get('SMTP_PASS'),
-      },
-    });
+  constructor(config: ConfigService) {
+    this.from = config.get('SMTP_FROM') || 'Ybuddy <no-reply@localhost>';
+    this.appUrl = config.get('FRONTEND_URL') || 'http://localhost:5173';
+    const host = config.get('SMTP_HOST');
+    if (host) {
+      const port = Number(config.get('SMTP_PORT') || 587);
+      this.transporter = nodemailer.createTransport({
+        host,
+        port,
+        secure: port === 465,
+        requireTLS: port !== 465,
+        auth: { user: config.get('SMTP_USER'), pass: config.get('SMTP_PASS') },
+      });
+    }
   }
 
-  private get from() {
-    return this.config.get('SMTP_FROM', 'Ybuddy <noreply@ybuddy.fr>');
+  /** Sans SMTP, la vérification d'adresse est impossible : les comptes sont alors actifs d'emblée. */
+  get enabled(): boolean {
+    return !!this.transporter;
   }
 
-  private get frontendUrl() {
-    return this.config.get('FRONTEND_URL', 'http://localhost:5173');
+  sendVerification(email: string, token: string) {
+    return this.send(
+      email,
+      'Confirmez votre adresse e-mail',
+      `Bienvenue sur Ybuddy. Confirmez votre adresse : ${this.appUrl}/verify-email?token=${token}\n\nCe lien est valable 24 heures. Si vous n'avez pas créé de compte, ignorez ce message.`,
+    );
   }
 
-  async sendVerificationEmail(to: string, token: string) {
-    const url = `${this.frontendUrl}/verify-email?token=${token}`;
-    await this.send(to, 'Vérifiez votre adresse email — Ybuddy', `
-      <div style="font-family:sans-serif;max-width:520px;margin:auto">
-        <h2 style="color:#1E3A5F">Bienvenue sur Ybuddy 🏋️</h2>
-        <p>Merci de vous être inscrit(e). Cliquez sur le bouton ci-dessous pour confirmer votre adresse email :</p>
-        <a href="${url}" style="display:inline-block;background:#2563EB;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:bold;margin:16px 0">
-          Confirmer mon email
-        </a>
-        <p style="color:#64748B;font-size:13px">Ce lien expire dans 24h. Si vous n'avez pas créé de compte, ignorez cet email.</p>
-      </div>
-    `);
+  notifyNewRequest(coachEmail: string) {
+    return this.send(
+      coachEmail,
+      'Nouvelle demande de coaching',
+      `Vous avez reçu une nouvelle demande. Connectez-vous pour la consulter : ${this.appUrl}/coach`,
+    );
   }
 
-  async sendCoachNewRequest(coachEmail: string, coachName: string, clientName: string) {
-    await this.send(coachEmail, `Nouvelle demande de coaching — ${clientName}`, `
-      <div style="font-family:sans-serif;max-width:520px;margin:auto">
-        <h2 style="color:#1E3A5F">Nouvelle demande reçue 📬</h2>
-        <p>Bonjour ${coachName},</p>
-        <p><strong>${clientName}</strong> vient de vous envoyer une demande de coaching.</p>
-        <a href="${this.frontendUrl}/coach" style="display:inline-block;background:#2563EB;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:bold;margin:16px 0">
-          Voir la demande
-        </a>
-        <p style="color:#64748B;font-size:13px">Connectez-vous à votre tableau de bord pour accepter ou refuser.</p>
-      </div>
-    `);
+  notifyRequestStatus(clientEmail: string, approved: boolean) {
+    return this.send(
+      clientEmail,
+      approved ? 'Votre demande a été acceptée' : 'Réponse à votre demande de coaching',
+      approved
+        ? `Votre coach a accepté votre demande et prépare votre programme : ${this.appUrl}/client`
+        : `Votre coach n'a pas pu donner suite à votre demande : ${this.appUrl}/client`,
+    );
   }
 
-  async sendClientProgramReady(clientEmail: string, clientName: string, coachName: string) {
-    await this.send(clientEmail, `Votre programme est prêt — Ybuddy`, `
-      <div style="font-family:sans-serif;max-width:520px;margin:auto">
-        <h2 style="color:#1E3A5F">Votre programme est disponible 🎯</h2>
-        <p>Bonjour ${clientName},</p>
-        <p><strong>${coachName}</strong> vient de vous envoyer votre programme d'entraînement personnalisé.</p>
-        <a href="${this.frontendUrl}/client" style="display:inline-block;background:#2563EB;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:bold;margin:16px 0">
-          Voir mon programme
-        </a>
-        <p style="color:#64748B;font-size:13px">Connectez-vous à votre tableau de bord pour consulter vos exercices.</p>
-      </div>
-    `);
+  notifyProgramSent(clientEmail: string) {
+    return this.send(
+      clientEmail,
+      'Votre programme est prêt',
+      `Votre programme d'entraînement est disponible : ${this.appUrl}/client`,
+    );
   }
 
-  private async send(to: string, subject: string, html: string) {
+  private async send(to: string, subject: string, text: string): Promise<boolean> {
+    if (!to) return false;
+    if (!this.transporter) {
+      this.logger.log(`Envoi simulé (SMTP non configuré) : ${subject}`);
+      return false;
+    }
     try {
-      await this.transporter.sendMail({ from: this.from, to, subject, html });
-      this.logger.log(`Email sent to ${to} — ${subject}`);
-    } catch (err) {
-      this.logger.error(`Failed to send email to ${to}: ${err.message}`);
+      await this.transporter.sendMail({ from: this.from, to, subject, text });
+      return true;
+    } catch (err: any) {
+      this.logger.error(`Échec d'envoi « ${subject} » : ${err.message}`);
+      return false;
     }
   }
 }

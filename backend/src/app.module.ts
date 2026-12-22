@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
@@ -18,14 +18,18 @@ import { Program } from './programs/program.entity';
 import { ProgramDay } from './programs/program-day.entity';
 import { ProgramExercise } from './programs/program-exercise.entity';
 import { Request } from './requests/request.entity';
+import { HealthController } from './health/health.controller';
+import { RequestLoggerMiddleware } from './common/request-logger.middleware';
+import { validateEnv } from './common/env.validation';
+import { InitialSchema1766400000000 } from './migrations/1766400000000-InitialSchema';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
-    // ── Rate limiting global (OWASP A04 — brute force) ────────────────────────
-    // Limite : 20 requêtes par 60 secondes par IP
-    // Sur la route POST /api/auth/login : limite réduite à 5 tentatives (voir AuthModule)
-    ThrottlerModule.forRoot([{ ttl: 60000, limit: 20 }]),
+    ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
+    // ── Rate limiting par IP (OWASP A06 et A07) ───────────────────────────────
+    // 100 requêtes / minute au global : un écran en déclenche 2 à 3, 20 bloquait l'usage normal.
+    // Limites plus strictes sur /auth/login (5) et /auth/register (10), voir AuthController.
+    ThrottlerModule.forRoot([{ ttl: 60000, limit: 100 }]),
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       useFactory: (config: ConfigService) => ({
@@ -36,7 +40,11 @@ import { Request } from './requests/request.entity';
         password: config.get('DB_PASSWORD'),
         database: config.get('DB_DATABASE'),
         entities: [User, Client, Exercise, Program, ProgramDay, ProgramExercise, Request],
-        synchronize: true,
+        // Le schéma n'est synchronisé automatiquement qu'en développement.
+        // En production, seules les migrations versionnées modifient la base.
+        synchronize: config.get('NODE_ENV') !== 'production',
+        migrations: [InitialSchema1766400000000],
+        migrationsRun: config.get('NODE_ENV') === 'production',
       }),
       inject: [ConfigService],
     }),
@@ -49,9 +57,14 @@ import { Request } from './requests/request.entity';
     AdminModule,
     CoachesModule,
   ],
+  controllers: [HealthController],
   providers: [
     // ThrottlerGuard appliqué globalement à toutes les routes
     { provide: APP_GUARD, useClass: ThrottlerGuard },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(RequestLoggerMiddleware).forRoutes('*');
+  }
+}

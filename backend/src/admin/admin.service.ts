@@ -1,5 +1,5 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { User, UserRole } from '../users/user.entity';
 import { Client } from '../clients/client.entity';
@@ -13,7 +13,7 @@ export class AdminService {
     @InjectRepository(Client) private clientRepo: Repository<Client>,
     @InjectRepository(Program) private programRepo: Repository<Program>,
     @InjectRepository(Request) private requestRepo: Repository<Request>,
-    private dataSource: DataSource,
+    @InjectDataSource() private dataSource: DataSource,
   ) {}
 
   async getStats() {
@@ -28,31 +28,25 @@ export class AdminService {
   }
 
   getAllUsers() {
-    return this.userRepo.find({ select: ['id', 'email', 'role', 'name', 'slug', 'createdAt'] });
+    return this.userRepo.find({ order: { createdAt: 'DESC' } });
   }
 
-  async deleteUser(id: number, currentAdminId: number) {
-    if (id === currentAdminId) {
-      throw new BadRequestException('You cannot delete your own account');
-    }
+  /** Droit à l'effacement (RGPD art. 17). Tout est supprimé dans une transaction : tout ou rien. */
+  async deleteUser(adminId: number, id: number) {
+    if (id === adminId) throw new BadRequestException('Vous ne pouvez pas supprimer votre propre compte');
     const user = await this.userRepo.findOne({ where: { id }, relations: ['client'] });
-    if (!user) throw new NotFoundException('User not found');
+    if (!user) throw new NotFoundException('Compte introuvable');
 
     await this.dataSource.transaction(async (manager) => {
       if (user.client) {
-        await manager.createQueryBuilder().delete().from(Request)
-          .where('clientId = :clientId', { clientId: user.client.id }).execute();
-        await manager.createQueryBuilder().delete().from(Program)
-          .where('clientId = :clientId', { clientId: user.client.id }).execute();
+        await manager.delete(Request, { client: { id: user.client.id } });
+        await manager.delete(Program, { client: { id: user.client.id } }); // jours et exercices en cascade
         await manager.delete(Client, { id: user.client.id });
       }
-      await manager.createQueryBuilder().delete().from(Request)
-        .where('coachId = :coachId', { coachId: user.id }).execute();
-      await manager.createQueryBuilder().delete().from(Program)
-        .where('coachId = :coachId', { coachId: user.id }).execute();
-      await manager.delete(User, { id: user.id });
+      await manager.delete(Request, { coach: { id } });
+      await manager.delete(Program, { coach: { id } });
+      await manager.delete(User, { id });
     });
-
-    return { message: 'User deleted' };
+    return { deleted: true };
   }
 }

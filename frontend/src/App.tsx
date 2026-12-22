@@ -4,13 +4,13 @@ import Navbar from './components/Navbar';
 import ProtectedRoute from './components/ProtectedRoute';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
+import VerifyEmailPage from './pages/VerifyEmailPage';
 import ClientDashboard from './pages/ClientDashboard';
 import CoachDashboard from './pages/CoachDashboard';
 import AdminDashboard from './pages/AdminDashboard';
 import ApplyPage from './pages/ApplyPage';
 import ProgramBuilderPage from './pages/ProgramBuilderPage';
 import ProgramViewPage from './pages/ProgramViewPage';
-import VerifyEmailPage from './pages/VerifyEmailPage';
 
 function RootRedirect() {
   const { user } = useAuth();
@@ -24,7 +24,7 @@ function Layout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-navy-900">
       <Navbar />
-      <main>{children}</main>
+      <main id="main-content" tabIndex={-1}>{children}</main>
     </div>
   );
 }
@@ -36,8 +36,8 @@ export default function App() {
         <Route path="/" element={<RootRedirect />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
-        <Route path="/apply/:slug" element={<ApplyPage />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route path="/apply/:slug" element={<ApplyPage />} />
         <Route
           path="/client"
           element={

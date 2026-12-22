@@ -1,17 +1,21 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { Dumbbell, Mail, Lock, User, Briefcase, Eye, EyeOff, CheckCircle } from 'lucide-react';
+import { Dumbbell, Mail, Lock, User, Briefcase, Eye, EyeOff, MailCheck } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { usePageTitle } from '../hooks/usePageTitle';
+import { safeRedirect } from '../safeRedirect';
 
 export default function RegisterPage() {
   const { register } = useAuth();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const [error, setError] = useState('');
+  usePageTitle('Inscription');
   const [role, setRole] = useState<'CLIENT' | 'COACH'>('CLIENT');
   const [loading, setLoading] = useState(false);
-  const [showPass, setShowPass] = useState(false);
   const [emailSent, setEmailSent] = useState(false);
-  const [sentTo, setSentTo] = useState('');
+  const [showPass, setShowPass] = useState(false);
   const [form, setForm] = useState({
     email: '', password: '', name: '', slug: '', publicProfileName: '',
   });
@@ -22,58 +26,62 @@ export default function RegisterPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    setError('');
     try {
-      await register({ ...form, role });
-      setSentTo(form.email);
-      setEmailSent(true);
+      const mustVerify = await register({
+        email: form.email,
+        password: form.password,
+        name: form.name,
+        role,
+        // Champs réservés aux coachs, envoyés seulement s'ils sont remplis
+        ...(role === 'COACH' && form.slug ? { slug: form.slug } : {}),
+        ...(role === 'COACH' && form.publicProfileName ? { publicProfileName: form.publicProfileName } : {}),
+      });
+      if (mustVerify) {
+        // Pour revenir à la page du coach après la confirmation
+        localStorage.setItem('afterVerification', safeRedirect(params.get('redirect')));
+        setEmailSent(true);
+        return;
+      }
+      toast.success('Compte créé');
+      navigate(safeRedirect(params.get('redirect')));
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Registration failed');
+      const message = err.response?.data?.message;
+      setError(Array.isArray(message) ? message.join('. ') : message || 'Inscription impossible, réessayez plus tard.');
     } finally {
       setLoading(false);
     }
   };
 
-  if (emailSent) {
-    return (
-      <div className="min-h-screen bg-navy-950 flex items-center justify-center p-6">
-        <div className="w-full max-w-md text-center">
-          <div className="flex items-center gap-2 justify-center mb-8">
-            <Dumbbell className="text-gold-500 w-7 h-7" />
-            <span className="font-display text-2xl font-bold">Y<span className="text-gold-500">buddy</span></span>
-          </div>
-          <div className="bg-navy-800 rounded-2xl p-8 border border-navy-600">
-            <CheckCircle className="w-16 h-16 text-gold-500 mx-auto mb-4" />
-            <h2 className="text-2xl font-bold text-white mb-2">Vérifiez votre email</h2>
-            <p className="text-gray-400 mb-4">
-              Un email de confirmation a été envoyé à <span className="text-gold-400 font-medium">{sentTo}</span>.
-            </p>
-            <p className="text-gray-500 text-sm mb-6">
-              Cliquez sur le lien dans l'email pour activer votre compte et accéder à Ybuddy.
-            </p>
-            <Link to="/login" className="btn-gold inline-block px-6 py-2 rounded-lg font-semibold">
-              Retour à la connexion
-            </Link>
-          </div>
-        </div>
+  if (emailSent) return (
+    <main id="main-content" tabIndex={-1} className="min-h-screen bg-navy-950 flex items-center justify-center p-6">
+      <div className="card text-center max-w-md" role="status">
+        <MailCheck className="w-14 h-14 text-gold-500 mx-auto mb-4" aria-hidden="true" />
+        <h1 className="text-2xl font-bold text-white mb-3">Confirmez votre adresse</h1>
+        <p className="text-gray-300 mb-2">
+          Un lien vient d'être envoyé à <span className="text-gold-400">{form.email}</span>. Il est valable 24 heures.
+        </p>
+        <p className="text-gray-400 text-sm mb-6">Rien reçu ? Vérifiez les indésirables, puis connectez-vous pour recevoir un nouveau lien.</p>
+        <Link to="/login" className="btn-outline inline-block">Aller à la connexion</Link>
       </div>
-    );
-  }
+    </main>
+  );
 
   return (
-    <div className="min-h-screen bg-navy-950 flex items-center justify-center p-6">
+    <main id="main-content" tabIndex={-1} className="min-h-screen bg-navy-950 flex items-center justify-center p-6">
       <div className="w-full max-w-lg">
         <div className="flex items-center gap-2 mb-8">
-          <Dumbbell className="text-gold-500 w-7 h-7" />
+          <Dumbbell className="text-gold-500 w-7 h-7" aria-hidden="true" />
           <span className="font-display text-2xl font-bold">Y<span className="text-gold-500">buddy</span></span>
         </div>
 
-        <h2 className="text-3xl font-bold text-white mb-2">Create your account</h2>
-        <p className="text-gray-400 mb-8">Join Ybuddy and start your fitness journey</p>
+        <h1 className="text-3xl font-bold text-white mb-2">Créer un compte</h1>
+        <p className="text-gray-400 mb-8">Choisissez votre profil, puis renseignez vos informations.</p>
 
         {/* RGAA 4.1 — Critère 11.1 : rôle du groupe via fieldset/legend */}
         <fieldset className="mb-8">
           <legend className="sr-only">Je suis</legend>
-          <div className="flex gap-3" role="group" aria-label="Type de compte">
+          <div className="flex gap-3">
             {(['CLIENT', 'COACH'] as const).map((r) => (
               <button
                 key={r}
@@ -86,20 +94,21 @@ export default function RegisterPage() {
                     : 'bg-navy-800 text-gray-400 border-navy-600 hover:border-gold-500/50'
                 }`}
               >
-                {r === 'CLIENT' ? '🏃 Je suis Client' : '🏋️ Je suis Coach'}
+                {r === 'CLIENT' ? 'Je suis client' : 'Je suis coach'}
               </button>
             ))}
           </div>
         </fieldset>
 
-        <form onSubmit={handleSubmit} className="space-y-4" noValidate aria-label="Formulaire d'inscription">
-          <div className="grid grid-cols-2 gap-4">
+        <form onSubmit={handleSubmit} className="space-y-4" aria-label="Formulaire d'inscription">
+          {error && <p role="alert" className="card border-red-500/50 text-red-300 py-3">{error}</p>}
+          <div className="grid sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="reg-name" className="block text-sm font-medium text-gray-300 mb-2">
-                Nom complet <span aria-hidden="true" className="text-red-400">*</span>
+                Nom complet <span className="text-red-400">(obligatoire)</span>
               </label>
               <div className="relative">
-                <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" aria-hidden="true" />
+                <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" aria-hidden="true" />
                 <input
                   id="reg-name"
                   className="input-field pl-10"
@@ -114,10 +123,10 @@ export default function RegisterPage() {
             </div>
             <div>
               <label htmlFor="reg-email" className="block text-sm font-medium text-gray-300 mb-2">
-                Adresse email <span aria-hidden="true" className="text-red-400">*</span>
+                Adresse email <span className="text-red-400">(obligatoire)</span>
               </label>
               <div className="relative">
-                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" aria-hidden="true" />
+                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" aria-hidden="true" />
                 <input
                   id="reg-email"
                   type="email"
@@ -135,18 +144,19 @@ export default function RegisterPage() {
 
           <div>
             <label htmlFor="reg-password" className="block text-sm font-medium text-gray-300 mb-2">
-              Mot de passe <span aria-hidden="true" className="text-red-400">*</span>
+              Mot de passe <span className="text-red-400">(obligatoire)</span>
             </label>
             <div className="relative">
-              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" aria-hidden="true" />
+              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" aria-hidden="true" />
               <input
                 id="reg-password"
                 type={showPass ? 'text' : 'password'}
                 className="input-field pl-10 pr-10"
-                placeholder="6 caractères minimum"
+                aria-describedby="reg-password-hint"
                 value={form.password}
                 onChange={set('password')}
-                minLength={6}
+                minLength={12}
+                maxLength={72}
                 required
                 aria-required="true"
                 autoComplete="new-password"
@@ -154,13 +164,16 @@ export default function RegisterPage() {
               <button
                 type="button"
                 onClick={() => setShowPass(!showPass)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400"
                 aria-label={showPass ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
                 aria-pressed={showPass}
               >
                 {showPass ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
               </button>
             </div>
+            <p id="reg-password-hint" className="text-xs text-gray-400 mt-1">
+              12 caractères minimum, avec une minuscule, une majuscule, un chiffre et un caractère spécial.
+            </p>
           </div>
 
           {role === 'COACH' && (
@@ -168,23 +181,23 @@ export default function RegisterPage() {
               <p className="text-gold-400 text-sm font-medium" aria-live="polite">Paramètres du profil Coach</p>
               <div>
                 <label htmlFor="reg-slug" className="block text-sm font-medium text-gray-300 mb-2">
-                  Slug (URL unique)
+                  Adresse de votre page
                 </label>
                 <div className="relative">
-                  <Briefcase className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" aria-hidden="true" />
+                  <Briefcase className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" aria-hidden="true" />
                   <input
                     id="reg-slug"
                     className="input-field pl-10"
                     placeholder="jade-fit"
                     value={form.slug}
                     onChange={set('slug')}
-                    pattern="[a-z0-9-]+"
+                    pattern="[a-z0-9\-]{3,30}"
                     aria-describedby="reg-slug-hint"
-                    title="Lettres minuscules, chiffres et tirets uniquement"
+                    title="3 à 30 lettres minuscules, chiffres ou tirets"
                   />
                 </div>
-                <p id="reg-slug-hint" className="text-xs text-gray-500 mt-1">
-                  ybuddy.com/apply/{form.slug || 'votre-slug'}
+                <p id="reg-slug-hint" className="text-xs text-gray-400 mt-1">
+                  {window.location.host}/apply/{form.slug || 'votre-nom'} (minuscules, chiffres et tirets)
                 </p>
               </div>
               <div>
@@ -216,10 +229,10 @@ export default function RegisterPage() {
         </form>
 
         <p className="text-center text-gray-400 mt-6">
-          Already have an account?{' '}
-          <Link to="/login" className="text-gold-400 hover:text-gold-300 font-medium">Sign in</Link>
+          Déjà un compte ?{' '}
+          <Link to="/login" className="text-gold-400 hover:text-gold-300 font-medium">Se connecter</Link>
         </p>
       </div>
-    </div>
+    </main>
   );
 }

@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { ProgramsService } from './programs.service';
 import { Program } from './program.entity';
 import { ProgramDay, DayType } from './program-day.entity';
@@ -8,43 +8,30 @@ import { ProgramExercise } from './program-exercise.entity';
 import { ClientsService } from '../clients/clients.service';
 import { ExercisesService } from '../exercises/exercises.service';
 import { MailService } from '../mail/mail.service';
+import { RequestStatus } from '../requests/request.entity';
+import { UserRole } from '../users/user.entity';
 
-const mockClient = { id: 1, user: { id: 10, name: 'Alice' } };
+const COACH = 2;
+const OTHER_COACH = 99;
+const mockClient = { id: 1, user: { id: 10, email: 'alice@test.fr' } };
 const mockExercise = { id: 5, name: 'Squat', muscleGroup: 'legs' };
 
-const mockProgramRepo = {
-  create: jest.fn(),
-  save: jest.fn(),
-  update: jest.fn(),
-  find: jest.fn(),
-  findOne: jest.fn(),
-};
+const mockProgramRepo = { create: jest.fn(), save: jest.fn(), update: jest.fn(), find: jest.fn(), findOne: jest.fn() };
+const mockDayRepo = { create: jest.fn(), save: jest.fn(), update: jest.fn(), findOne: jest.fn() };
+const mockPeRepo = { create: jest.fn(), save: jest.fn(), delete: jest.fn(), findOne: jest.fn() };
+const mockClientsService = { findOneForCoach: jest.fn(), findByUser: jest.fn() };
+const mockExercisesService = { findById: jest.fn() };
+const mockMailService = { notifyProgramSent: jest.fn() };
 
-const mockDayRepo = {
-  create: jest.fn(),
-  save: jest.fn(),
-  update: jest.fn(),
-  findOne: jest.fn(),
-};
-
-const mockPeRepo = {
-  create: jest.fn(),
-  save: jest.fn(),
-  delete: jest.fn(),
-};
-
-const mockClientsService = {
-  findById: jest.fn(),
-  findByUser: jest.fn(),
-};
-
-const mockExercisesService = {
-  findById: jest.fn(),
-};
-
-const mockMailService = {
-  sendClientProgramReady: jest.fn(),
-};
+const buildProgram = (overrides: object = {}) => ({
+  id: 1,
+  sent: false,
+  client: mockClient,
+  coach: { id: COACH },
+  days: [{ id: 3, dayNumber: 1, type: DayType.WORKOUT, exercises: [{ id: 10 }] }],
+  ...overrides,
+});
+const buildDay = (program: object = buildProgram(), type = DayType.WORKOUT) => ({ id: 3, dayNumber: 1, type, program });
 
 describe('ProgramsService', () => {
   let service: ProgramsService;
@@ -63,194 +50,158 @@ describe('ProgramsService', () => {
     }).compile();
 
     service = module.get<ProgramsService>(ProgramsService);
-    jest.clearAllMocks();
+    jest.resetAllMocks();
   });
-
-  // ── createProgram ─────────────────────────────────────────────────────────
 
   describe('createProgram', () => {
-    it('crée un programme avec le bon nombre de jours', async () => {
-      const savedProgram = { id: 1, client: mockClient, coach: { id: 2 }, duration: '4 weeks' };
-      const fullProgram = { ...savedProgram, days: [{ id: 1, dayNumber: 1, type: DayType.WORKOUT }] };
-
-      mockClientsService.findById.mockResolvedValue(mockClient);
-      mockProgramRepo.create.mockReturnValue(savedProgram);
-      mockProgramRepo.save.mockResolvedValue(savedProgram);
+    it('crée le programme et génère le bon nombre de jours', async () => {
+      mockClientsService.findOneForCoach.mockResolvedValue(mockClient);
+      mockProgramRepo.create.mockImplementation((p) => p);
+      mockProgramRepo.save.mockResolvedValue({ id: 1 });
       mockDayRepo.create.mockImplementation((d) => d);
-      mockDayRepo.save.mockImplementation((d) => Promise.resolve({ id: d.dayNumber, ...d }));
-      mockProgramRepo.findOne.mockResolvedValue(fullProgram);
+      mockProgramRepo.findOne.mockResolvedValue(buildProgram());
 
-      const result = await service.createProgram(2, 1, { duration: '4 weeks', days: 1 });
+      const result = await service.createProgram(COACH, { clientId: 1, duration: '4 semaines', days: 7 });
 
-      expect(mockClientsService.findById).toHaveBeenCalledWith(1);
       expect(mockProgramRepo.save).toHaveBeenCalledTimes(1);
-      expect(mockDayRepo.save).toHaveBeenCalledTimes(1);
-      expect(result).toEqual(fullProgram);
+      expect(mockDayRepo.save).toHaveBeenCalledTimes(7);
+      expect(result.id).toBe(1);
     });
 
-    it('génère le bon nombre de jours selon le paramètre days', async () => {
-      const savedProgram = { id: 2, client: mockClient, coach: { id: 2 } };
-      mockClientsService.findById.mockResolvedValue(mockClient);
-      mockProgramRepo.create.mockReturnValue(savedProgram);
-      mockProgramRepo.save.mockResolvedValue(savedProgram);
-      mockDayRepo.create.mockImplementation((d) => d);
-      mockDayRepo.save.mockResolvedValue({});
-      mockProgramRepo.findOne.mockResolvedValue({ ...savedProgram, days: [] });
+    it('exige une demande acceptée par ce coach', async () => {
+      mockClientsService.findOneForCoach.mockRejectedValue(new NotFoundException());
 
-      await service.createProgram(2, 1, { days: 7 });
-
-      expect(mockDayRepo.save).toHaveBeenCalledTimes(7);
+      await expect(service.createProgram(COACH, { clientId: 1, days: 7 })).rejects.toThrow(NotFoundException);
+      expect(mockClientsService.findOneForCoach).toHaveBeenCalledWith(COACH, 1, [RequestStatus.APPROVED]);
+      expect(mockProgramRepo.save).not.toHaveBeenCalled();
     });
   });
 
-  // ── addExerciseToDay ─────────────────────────────────────────────────────
-
   describe('addExerciseToDay', () => {
-    it('ajoute un exercice à un jour existant', async () => {
-      const day = { id: 3, type: DayType.WORKOUT };
-      const pe = { id: 10, exercise: mockExercise, programDay: day, sets: 3, reps: 10 };
-
+    it('ajoute un exercice avec les séries et répétitions choisies', async () => {
+      mockDayRepo.findOne.mockResolvedValue(buildDay());
       mockExercisesService.findById.mockResolvedValue(mockExercise);
-      mockDayRepo.findOne.mockResolvedValue(day);
-      mockPeRepo.create.mockReturnValue(pe);
-      mockPeRepo.save.mockResolvedValue(pe);
+      mockPeRepo.create.mockImplementation((pe) => pe);
+      mockPeRepo.save.mockImplementation((pe) => Promise.resolve(pe));
 
-      const result = await service.addExerciseToDay(3, 5, 3, 10);
+      const result = await service.addExerciseToDay(COACH, 3, 5, 4, 12);
 
-      expect(mockExercisesService.findById).toHaveBeenCalledWith(5);
-      expect(mockDayRepo.findOne).toHaveBeenCalledWith({ where: { id: 3 } });
-      expect(mockPeRepo.save).toHaveBeenCalledWith(pe);
-      expect(result).toEqual(pe);
+      expect(result).toMatchObject({ exercise: mockExercise, sets: 4, reps: 12 });
     });
 
     it('lève NotFoundException si le jour n\'existe pas', async () => {
-      mockExercisesService.findById.mockResolvedValue(mockExercise);
       mockDayRepo.findOne.mockResolvedValue(null);
+      await expect(service.addExerciseToDay(COACH, 999, 5, 3, 10)).rejects.toThrow(NotFoundException);
+    });
 
-      await expect(service.addExerciseToDay(999, 5, 3, 10))
-        .rejects.toThrow(NotFoundException);
+    it('refuse un autre coach que l\'auteur', async () => {
+      mockDayRepo.findOne.mockResolvedValue(buildDay());
+      await expect(service.addExerciseToDay(OTHER_COACH, 3, 5, 3, 10)).rejects.toThrow(NotFoundException);
+      expect(mockPeRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('refuse un programme déjà envoyé', async () => {
+      mockDayRepo.findOne.mockResolvedValue(buildDay(buildProgram({ sent: true })));
+      await expect(service.addExerciseToDay(COACH, 3, 5, 3, 10)).rejects.toThrow(ConflictException);
+    });
+
+    it('refuse un jour de repos', async () => {
+      mockDayRepo.findOne.mockResolvedValue(buildDay(buildProgram(), DayType.REST));
+      await expect(service.addExerciseToDay(COACH, 3, 5, 3, 10)).rejects.toThrow(BadRequestException);
     });
   });
-
-  // ── removeExerciseFromDay ────────────────────────────────────────────────
 
   describe('removeExerciseFromDay', () => {
-    it('supprime un exercice par son ID', async () => {
-      mockPeRepo.delete.mockResolvedValue({ affected: 1 });
-
-      await service.removeExerciseFromDay(10);
-
+    it('supprime un exercice de son propre programme', async () => {
+      mockPeRepo.findOne.mockResolvedValue({ id: 10, programDay: buildDay() });
+      await service.removeExerciseFromDay(COACH, 10);
       expect(mockPeRepo.delete).toHaveBeenCalledWith(10);
     });
-  });
 
-  // ── setDayType ───────────────────────────────────────────────────────────
+    it('refuse de supprimer l\'exercice d\'un autre coach', async () => {
+      mockPeRepo.findOne.mockResolvedValue({ id: 10, programDay: buildDay() });
+      await expect(service.removeExerciseFromDay(OTHER_COACH, 10)).rejects.toThrow(NotFoundException);
+      expect(mockPeRepo.delete).not.toHaveBeenCalled();
+    });
+  });
 
   describe('setDayType', () => {
-    it('passe un jour en REST', async () => {
-      const updatedDay = { id: 3, type: DayType.REST };
-      mockDayRepo.update.mockResolvedValue({});
-      mockDayRepo.findOne.mockResolvedValue(updatedDay);
-
-      const result = await service.setDayType(3, DayType.REST);
-
-      expect(mockDayRepo.update).toHaveBeenCalledWith(3, { type: DayType.REST });
-      expect(result).toEqual(updatedDay);
-    });
-
-    it('passe un jour en WORKOUT', async () => {
-      const updatedDay = { id: 3, type: DayType.WORKOUT };
-      mockDayRepo.update.mockResolvedValue({});
-      mockDayRepo.findOne.mockResolvedValue(updatedDay);
-
-      const result = await service.setDayType(3, DayType.WORKOUT);
-
-      expect(mockDayRepo.update).toHaveBeenCalledWith(3, { type: DayType.WORKOUT });
-      expect(result.type).toBe(DayType.WORKOUT);
+    it.each([DayType.REST, DayType.WORKOUT])('passe un jour en %s', async (type) => {
+      mockDayRepo.findOne.mockResolvedValue(buildDay());
+      const result = await service.setDayType(COACH, 3, type);
+      expect(mockDayRepo.update).toHaveBeenCalledWith(3, { type });
+      expect(result.type).toBe(type);
     });
   });
-
-  // ── sendToClient ─────────────────────────────────────────────────────────
 
   describe('sendToClient', () => {
-    it('marque le programme comme envoyé', async () => {
-      const coachId = 2;
-      const sentProgram = { id: 1, sent: true, days: [], coach: { id: coachId } };
-      mockProgramRepo.update.mockResolvedValue({});
-      mockProgramRepo.findOne.mockResolvedValue(sentProgram);
-
-      const result = await service.sendToClient(1, coachId);
-
+    it('verrouille le programme et notifie le client', async () => {
+      mockProgramRepo.findOne.mockResolvedValue(buildProgram());
+      await service.sendToClient(COACH, 1);
       expect(mockProgramRepo.update).toHaveBeenCalledWith(1, { sent: true });
-      expect(result.sent).toBe(true);
+      expect(mockMailService.notifyProgramSent).toHaveBeenCalledWith('alice@test.fr');
+    });
+
+    it('refuse un programme sans exercice', async () => {
+      mockProgramRepo.findOne.mockResolvedValue(buildProgram({ days: [] }));
+      await expect(service.sendToClient(COACH, 1)).rejects.toThrow(BadRequestException);
+      expect(mockProgramRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('refuse un autre coach que l\'auteur', async () => {
+      mockProgramRepo.findOne.mockResolvedValue(buildProgram());
+      await expect(service.sendToClient(OTHER_COACH, 1)).rejects.toThrow(NotFoundException);
     });
   });
 
-  // ── findById ─────────────────────────────────────────────────────────────
+  describe('findByIdFor', () => {
+    it.each([
+      ['l\'admin', { id: 1, role: UserRole.ADMIN }, false],
+      ['le coach auteur', { id: COACH, role: UserRole.COACH }, false],
+      ['le client destinataire après envoi', { id: 10, role: UserRole.CLIENT }, true],
+    ])('autorise %s', async (_label, actor, sent) => {
+      mockProgramRepo.findOne.mockResolvedValue(buildProgram({ sent }));
+      expect((await service.findByIdFor(actor, 1)).id).toBe(1);
+    });
 
-  describe('findById', () => {
-    it('retourne un programme avec toutes ses relations', async () => {
-      const program = { id: 1, client: mockClient, coach: { id: 2 }, days: [] };
-      mockProgramRepo.findOne.mockResolvedValue(program);
-
-      const result = await service.findById(1);
-
-      expect(mockProgramRepo.findOne).toHaveBeenCalledWith({
-        where: { id: 1 },
-        relations: ['client', 'client.user', 'coach', 'days', 'days.exercises', 'days.exercises.exercise'],
-      });
-      expect(result).toEqual(program);
+    it.each([
+      ['un autre coach', { id: OTHER_COACH, role: UserRole.COACH }, true],
+      ['un autre client', { id: 11, role: UserRole.CLIENT }, true],
+      ['le client avant envoi', { id: 10, role: UserRole.CLIENT }, false],
+    ])('refuse %s', async (_label, actor, sent) => {
+      mockProgramRepo.findOne.mockResolvedValue(buildProgram({ sent }));
+      await expect(service.findByIdFor(actor, 1)).rejects.toThrow(NotFoundException);
     });
 
     it('lève NotFoundException si le programme n\'existe pas', async () => {
       mockProgramRepo.findOne.mockResolvedValue(null);
-
-      await expect(service.findById(999)).rejects.toThrow(NotFoundException);
+      await expect(service.findByIdFor({ id: 1, role: UserRole.ADMIN }, 999)).rejects.toThrow(NotFoundException);
     });
   });
 
-  // ── findByClient ─────────────────────────────────────────────────────────
-
   describe('findByClient', () => {
     it('retourne uniquement les programmes envoyés au client', async () => {
-      const programs = [{ id: 1, sent: true }, { id: 2, sent: true }];
       mockClientsService.findByUser.mockResolvedValue({ id: 1 });
-      mockProgramRepo.find.mockResolvedValue(programs);
-
+      mockProgramRepo.find.mockResolvedValue([{ id: 1 }, { id: 2 }]);
       const result = await service.findByClient(10);
-
       expect(mockProgramRepo.find).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { client: { id: 1 }, sent: true } })
+        expect.objectContaining({ where: { client: { id: 1 }, sent: true } }),
       );
       expect(result).toHaveLength(2);
     });
 
     it('retourne un tableau vide si le client n\'existe pas', async () => {
       mockClientsService.findByUser.mockResolvedValue(null);
-
-      const result = await service.findByClient(999);
-
-      expect(result).toEqual([]);
+      expect(await service.findByClient(999)).toEqual([]);
       expect(mockProgramRepo.find).not.toHaveBeenCalled();
     });
   });
 
-  // ── findByCoach ───────────────────────────────────────────────────────────
-
-  describe('findByCoach', () => {
-    it('retourne les programmes du coach triés par date', async () => {
-      const programs = [{ id: 2 }, { id: 1 }];
-      mockProgramRepo.find.mockResolvedValue(programs);
-
-      const result = await service.findByCoach(2);
-
-      expect(mockProgramRepo.find).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { coach: { id: 2 } },
-          order: { createdAt: 'DESC' },
-        })
-      );
-      expect(result).toHaveLength(2);
-    });
+  it('findByCoach retourne les programmes du coach triés par date', async () => {
+    mockProgramRepo.find.mockResolvedValue([{ id: 2 }, { id: 1 }]);
+    await service.findByCoach(COACH);
+    expect(mockProgramRepo.find).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { coach: { id: COACH } }, order: { createdAt: 'DESC' } }),
+    );
   });
 });
