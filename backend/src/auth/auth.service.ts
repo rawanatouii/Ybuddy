@@ -13,6 +13,7 @@ import { createHash, randomBytes } from 'crypto';
 import { User } from '../users/user.entity';
 import { BCRYPT_COST } from '../users/users.service';
 import { MailService } from '../mail/mail.service';
+import { SecurityLoggerService } from '../security/security-logger.service';
 import { toOwnAccount } from '../common/views';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
@@ -29,9 +30,10 @@ export class AuthService {
     @InjectRepository(User) private userRepo: Repository<User>,
     private jwtService: JwtService,
     private mailService: MailService,
+    private securityLogger: SecurityLoggerService,
   ) {}
 
-  async register(dto: RegisterDto) {
+  async register(dto: RegisterDto, ip: string) {
     const exists = await this.userRepo.findOne({ where: { email: dto.email } });
     if (exists) throw new ConflictException('Cet e-mail est déjà utilisé');
 
@@ -59,6 +61,7 @@ export class AuthService {
       if (err?.code === 'ER_DUP_ENTRY') throw new ConflictException('Compte déjà existant');
       throw err;
     }
+    this.securityLogger.registerSuccess(user.id, user.role, ip);
     if (!user.isVerified) {
       await this.sendVerification(user);
       return { verificationRequired: true };
@@ -66,23 +69,29 @@ export class AuthService {
     return { verificationRequired: false, ...this.signToken(user) };
   }
 
-  async login(dto: LoginDto) {
+  async login(dto: LoginDto, ip: string) {
     // Seul endroit de l'application où le hash est lu en base
     const user = await this.userRepo.findOne({
       where: { email: dto.email },
       select: { id: true, email: true, role: true, name: true, slug: true, password: true, isVerified: true },
     });
     const match = await bcrypt.compare(dto.password, user?.password ?? DUMMY_HASH);
-    if (!user || !match) throw new UnauthorizedException('Identifiants invalides');
+    if (!user || !match) {
+      // Le motif précis reste dans le journal : la réponse est identique dans les deux cas
+      this.securityLogger.loginFailure(dto.email, ip, user ? 'invalid_credentials' : 'user_not_found');
+      throw new UnauthorizedException('Identifiants invalides');
+    }
     // Vérifié après le mot de passe : un tiers ne peut pas savoir si un compte est actif
     if (!user.isVerified) {
+      this.securityLogger.loginFailure(dto.email, ip, 'email_not_verified');
       await this.sendVerification(user);
       throw new ForbiddenException('Adresse e-mail non confirmée. Un nouveau lien vient de vous être envoyé.');
     }
+    this.securityLogger.loginSuccess(user.id, ip);
     return this.signToken(user);
   }
 
-  async verifyEmail(token: string) {
+  async verifyEmail(token: string, ip: string) {
     const user = await this.userRepo.findOne({
       where: { verificationTokenHash: sha256(token) },
       select: { id: true, email: true, role: true, name: true, slug: true, verificationExpiresAt: true },
@@ -96,6 +105,7 @@ export class AuthService {
       verificationTokenHash: null,
       verificationExpiresAt: null,
     });
+    this.securityLogger.emailVerified(user.id, ip);
     return this.signToken(user);
   }
 

@@ -2,7 +2,9 @@ import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { SecurityHttpExceptionFilter } from './security/http-exception.filter';
+import { SecurityModule } from './security/security.module';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { ClientsModule } from './clients/clients.module';
@@ -48,6 +50,7 @@ import { InitialSchema1766400000000 } from './migrations/1766400000000-InitialSc
       }),
       inject: [ConfigService],
     }),
+    SecurityModule,
     AuthModule,
     UsersModule,
     ClientsModule,
@@ -61,6 +64,7 @@ import { InitialSchema1766400000000 } from './migrations/1766400000000-InitialSc
   providers: [
     // ThrottlerGuard appliqué globalement à toutes les routes
     { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_FILTER, useClass: SecurityHttpExceptionFilter },
   ],
 })
 export class AppModule implements NestModule {

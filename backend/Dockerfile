@@ -12,6 +12,7 @@ COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
 COPY seed-exercises.js ./
+RUN mkdir logs && chown node:node logs
 # Le processus ne tourne pas en root
 USER node
 EXPOSE 3000

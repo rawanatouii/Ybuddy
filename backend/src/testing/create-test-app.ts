@@ -1,6 +1,6 @@
 import { ClassSerializerInterceptor, INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { APP_GUARD, Reflector } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, Reflector } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
@@ -27,6 +27,8 @@ import { ProgramsService } from '../programs/programs.service';
 import { Request } from '../requests/request.entity';
 import { RequestsController } from '../requests/requests.controller';
 import { RequestsService } from '../requests/requests.service';
+import { SecurityHttpExceptionFilter } from '../security/http-exception.filter';
+import { SecurityLoggerService } from '../security/security-logger.service';
 import { User, UserRole } from '../users/user.entity';
 import { UsersService } from '../users/users.service';
 import { InMemoryRepository } from './in-memory.repository';
@@ -65,6 +67,17 @@ export async function createTestApp() {
     notifyProgramSent: jest.fn(),
   };
 
+  const securityLogger = {
+    loginSuccess: jest.fn(),
+    loginFailure: jest.fn(),
+    registerSuccess: jest.fn(),
+    emailVerified: jest.fn(),
+    accessDenied: jest.fn(),
+    rateLimitExceeded: jest.fn(),
+    validationError: jest.fn(),
+    ownershipViolation: jest.fn(),
+  };
+
   const repositories = new Map<any, InMemoryRepository>([
     [User, users],
     [Client, clients],
@@ -99,6 +112,8 @@ export async function createTestApp() {
       AdminService,
       JwtStrategy,
       { provide: APP_GUARD, useClass: ThrottlerGuard },
+      { provide: APP_FILTER, useClass: SecurityHttpExceptionFilter },
+      { provide: SecurityLoggerService, useValue: securityLogger },
       { provide: MailService, useValue: mail },
       { provide: ConfigService, useValue: { get: (key: string) => (key === 'JWT_SECRET' ? SECRET : undefined) } },
       { provide: getDataSourceToken(), useValue: dataSource },
@@ -135,11 +150,12 @@ export async function createTestApp() {
   };
 
   /** Appel HTTP réel. `raw` permet de chercher un secret n'importe où dans la réponse. */
-  const call = async (method: string, path: string, token?: string, body?: unknown) => {
+  const call = async (method: string, path: string, token?: string, body?: unknown, headers: Record<string, string> = {}) => {
     const res = await fetch(base + path, {
       method,
       headers: {
         'content-type': 'application/json',
+        ...headers,
         ...(token ? { authorization: `Bearer ${token}` } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -148,5 +164,5 @@ export async function createTestApp() {
     return { status: res.status, raw, body: raw ? JSON.parse(raw) : null };
   };
 
-  return { app, call, addUser, mail, jwt, exercises, users, clients, programs, requests };
+  return { app, call, addUser, mail, securityLogger, jwt, exercises, users, clients, programs, requests };
 }
