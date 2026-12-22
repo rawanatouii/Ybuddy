@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { Request, RequestStatus } from './request.entity';
 import { ClientsService } from '../clients/clients.service';
 import { UsersService } from '../users/users.service';
+import { OwnershipException } from '../security/ownership.exception';
 import { MailService } from '../mail/mail.service';
 
 @Injectable()
@@ -62,7 +63,11 @@ export class RequestsService {
       where: { id, coach: { id: coachId } },
       relations: ['client', 'client.user', 'coach'],
     });
-    if (!request) throw new NotFoundException('Demande introuvable');
+    if (!request) {
+      const exists = await this.requestRepo.count({ where: { id } });
+      if (exists) throw new OwnershipException('Demande introuvable', 'request', id);
+      throw new NotFoundException('Demande introuvable');
+    }
     if (request.status !== RequestStatus.PENDING) {
       throw new ConflictException('Cette demande a déjà reçu une réponse');
     }

@@ -19,8 +19,8 @@ export class AuthController {
   @ApiResponse({ status: 201, description: 'User successfully registered' })
   @ApiResponse({ status: 400, description: 'Bad request - validation error' })
   @ApiResponse({ status: 409, description: 'Email already exists' })
-  register(@Body() dto: RegisterDto) {
-    return this.authService.register(dto);
+  register(@Body() dto: RegisterDto, @Request() req) {
+    return this.authService.register(dto, req.ip);
   }
 
   @Post('login')
@@ -30,8 +30,8 @@ export class AuthController {
   @ApiResponse({ status: 200, description: 'Login successful - returns JWT token' })
   @ApiResponse({ status: 401, description: 'Invalid credentials' })
   @ApiResponse({ status: 429, description: 'Too many requests - rate limit exceeded' })
-  login(@Body() dto: LoginDto) {
-    return this.authService.login(dto);
+  login(@Body() dto: LoginDto, @Request() req) {
+    return this.authService.login(dto, req.ip);
   }
 
   /** En POST : le jeton n'apparaît ni dans les journaux, ni dans l'historique du serveur. */
@@ -40,8 +40,8 @@ export class AuthController {
   @Throttle({ default: { ttl: 60000, limit: 10 } })
   @ApiOperation({ summary: 'Confirmer son adresse e-mail' })
   @ApiResponse({ status: 400, description: 'Lien invalide ou expiré' })
-  verifyEmail(@Body() dto: VerifyEmailDto) {
-    return this.authService.verifyEmail(dto.token);
+  verifyEmail(@Body() dto: VerifyEmailDto, @Request() req) {
+    return this.authService.verifyEmail(dto.token, req.ip);
   }
 
   @UseGuards(JwtAuthGuard)
