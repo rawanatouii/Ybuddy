@@ -1,13 +1,27 @@
-import { Injectable, ConflictException, UnauthorizedException, BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
-import * as crypto from 'crypto';
-import { User, UserRole } from '../users/user.entity';
+import { createHash, randomBytes } from 'crypto';
+import { User } from '../users/user.entity';
+import { BCRYPT_COST } from '../users/users.service';
+import { MailService } from '../mail/mail.service';
+import { toOwnAccount } from '../common/views';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
-import { MailService } from '../mail/mail.service';
+
+/** Hash factice : comparer même si le compte n'existe pas évite de révéler les e-mails par le temps de réponse. */
+const DUMMY_HASH = bcrypt.hashSync('ybuddy-compte-inexistant', BCRYPT_COST);
+
+const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 
 @Injectable()
 export class AuthService {
@@ -19,13 +33,16 @@ export class AuthService {
 
   async register(dto: RegisterDto) {
     const exists = await this.userRepo.findOne({ where: { email: dto.email } });
-    if (exists) throw new ConflictException('Email already in use');
+    if (exists) throw new ConflictException('Cet e-mail est déjà utilisé');
 
-    const hash = await bcrypt.hash(dto.password, 10);
+    if (dto.slug) {
+      const slugTaken = await this.userRepo.findOne({ where: { slug: dto.slug } });
+      if (slugTaken) throw new ConflictException('Ce slug est déjà utilisé');
+    }
+
+    const hash = await bcrypt.hash(dto.password, BCRYPT_COST);
     const slug = dto.slug || `user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const publicProfileName = dto.publicProfileName || dto.name || dto.email.split('@')[0];
-    const verificationToken = crypto.randomBytes(32).toString('hex');
-
+    const publicProfileName = dto.publicProfileName || dto.name || 'Coach Ybuddy';
     const user = this.userRepo.create({
       email: dto.email,
       password: hash,
@@ -33,41 +50,69 @@ export class AuthService {
       name: dto.name,
       slug,
       publicProfileName,
-      isVerified: false,
-      verificationToken,
+      isVerified: !this.mailService.enabled,
     });
-    await this.userRepo.save(user);
-
-    await this.mailService.sendVerificationEmail(user.email, verificationToken);
-
-    return { message: 'Account created. Please check your email to verify your account.' };
-  }
-
-  async verifyEmail(token: string) {
-    const user = await this.userRepo.findOne({ where: { verificationToken: token } });
-    if (!user) throw new BadRequestException('Invalid or expired verification token');
-
-    user.isVerified = true;
-    user.verificationToken = null;
-    await this.userRepo.save(user);
-
-    return this.signToken(user);
+    try {
+      await this.userRepo.save(user);
+    } catch (err: any) {
+      // Deux inscriptions simultanées : la contrainte UNIQUE tranche, on répond 409 et non 500
+      if (err?.code === 'ER_DUP_ENTRY') throw new ConflictException('Compte déjà existant');
+      throw err;
+    }
+    if (!user.isVerified) {
+      await this.sendVerification(user);
+      return { verificationRequired: true };
+    }
+    return { verificationRequired: false, ...this.signToken(user) };
   }
 
   async login(dto: LoginDto) {
-    const user = await this.userRepo.findOne({ where: { email: dto.email } });
-    if (!user) throw new UnauthorizedException('Invalid credentials');
-    const match = await bcrypt.compare(dto.password, user.password);
-    if (!match) throw new UnauthorizedException('Invalid credentials');
-    if (!user.isVerified) throw new UnauthorizedException('Please verify your email before logging in');
+    // Seul endroit de l'application où le hash est lu en base
+    const user = await this.userRepo.findOne({
+      where: { email: dto.email },
+      select: { id: true, email: true, role: true, name: true, slug: true, password: true, isVerified: true },
+    });
+    const match = await bcrypt.compare(dto.password, user?.password ?? DUMMY_HASH);
+    if (!user || !match) throw new UnauthorizedException('Identifiants invalides');
+    // Vérifié après le mot de passe : un tiers ne peut pas savoir si un compte est actif
+    if (!user.isVerified) {
+      await this.sendVerification(user);
+      throw new ForbiddenException('Adresse e-mail non confirmée. Un nouveau lien vient de vous être envoyé.');
+    }
     return this.signToken(user);
+  }
+
+  async verifyEmail(token: string) {
+    const user = await this.userRepo.findOne({
+      where: { verificationTokenHash: sha256(token) },
+      select: { id: true, email: true, role: true, name: true, slug: true, verificationExpiresAt: true },
+    });
+    if (!user || !user.verificationExpiresAt || user.verificationExpiresAt.getTime() < Date.now()) {
+      throw new BadRequestException('Lien invalide ou expiré. Connectez-vous pour en recevoir un nouveau.');
+    }
+    // Jeton à usage unique : il est effacé dès la confirmation
+    await this.userRepo.update(user.id, {
+      isVerified: true,
+      verificationTokenHash: null,
+      verificationExpiresAt: null,
+    });
+    return this.signToken(user);
+  }
+
+  private async sendVerification(user: User) {
+    const token = randomBytes(32).toString('hex');
+    await this.userRepo.update(user.id, {
+      verificationTokenHash: sha256(token),
+      verificationExpiresAt: new Date(Date.now() + VERIFICATION_TTL_MS),
+    });
+    await this.mailService.sendVerification(user.email, token);
   }
 
   private signToken(user: User) {
     const payload = { sub: user.id, email: user.email, role: user.role };
     return {
       access_token: this.jwtService.sign(payload),
-      user: { id: user.id, email: user.email, role: user.role, name: user.name, slug: user.slug },
+      user: toOwnAccount(user),
     };
   }
 }

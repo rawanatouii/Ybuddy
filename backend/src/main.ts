@@ -1,52 +1,50 @@
 import { NestFactory, Reflector } from '@nestjs/core';
-import { AppModule } from './app.module';
-import { ClassSerializerInterceptor, ValidationPipe } from '@nestjs/common';
+import { ClassSerializerInterceptor, Logger, ValidationPipe } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
+import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const isProduction = process.env.NODE_ENV === 'production';
 
-  // ── Sécurité HTTP headers (OWASP A05, A06) ──────────────────────────────────
-  app.use(
-    helmet({
-      crossOriginResourcePolicy: { policy: 'cross-origin' }, // autoriser les GIFs d'exercices
-    }),
-  );
+  // Derrière Caddy, l'IP réelle vient de X-Forwarded-For : indispensable au rate limiting par IP
+  if (isProduction) app.set('trust proxy', 1);
 
-  // ── CORS — origine depuis variable d'environnement ───────────────────────────
-  app.enableCors({
-    origin: process.env.FRONTEND_URL || 'http://localhost:5173',
-    credentials: true,
-  });
+  // ── En-têtes de sécurité HTTP (OWASP A02) ────────────────────────────────────
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'same-site' } }));
 
-  // ── Sérialisation — exclure les champs @Exclude() (password) de toutes les réponses
-  app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
+  // ── CORS : une seule origine autorisée, lue dans l'environnement ─────────────
+  app.enableCors({ origin: process.env.FRONTEND_URL || 'http://localhost:5173' });
 
-  // ── Validation globale des DTO (OWASP A03 — injection) ──────────────────────
+  // ── Validation globale des DTO (OWASP A05) ───────────────────────────────────
   app.useGlobalPipes(
     new ValidationPipe({
-      whitelist: true,       // strip champs non déclarés dans le DTO
-      forbidNonWhitelisted: true, // erreur si champ inconnu envoyé
+      whitelist: true, // retire les champs non déclarés dans le DTO
+      forbidNonWhitelisted: true, // et rejette la requête si elle en contient
       transform: true,
     }),
   );
 
+  // ── Filet de sécurité : applique @Exclude() si une entité sortait malgré tout ─
+  app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
+
   app.setGlobalPrefix('api');
 
-  // ── Swagger / OpenAPI ────────────────────────────────────────────────────────
-  const config = new DocumentBuilder()
-    .setTitle('Ybuddy API')
-    .setDescription('Ybuddy fitness platform API documentation')
-    .setVersion('1.0.0')
-    .addBearerAuth()
-    .build();
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document);
+  // ── Swagger : jamais exposé en production, sauf activation explicite ─────────
+  if (!isProduction || process.env.SWAGGER_ENABLED === 'true') {
+    const config = new DocumentBuilder()
+      .setTitle('Ybuddy API')
+      .setDescription('API de la plateforme de coaching Ybuddy')
+      .setVersion('1.2.0')
+      .addBearerAuth()
+      .build();
+    SwaggerModule.setup('api/docs', app, SwaggerModule.createDocument(app, config));
+  }
 
   const port = process.env.PORT || 3000;
   await app.listen(port);
-  console.log(`Ybuddy API running on http://localhost:${port}/api`);
-  console.log(`Swagger UI available at http://localhost:${port}/api/docs`);
+  new Logger('Bootstrap').log(`API Ybuddy démarrée sur le port ${port}`);
 }
 bootstrap();

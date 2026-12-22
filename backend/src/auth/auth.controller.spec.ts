@@ -37,7 +37,7 @@ describe('AuthController', () => {
       const dto = {
         email: 'nouveau@ybuddy.com',
         password: 'motdepasse123',
-        role: UserRole.CLIENT as const,
+        role: UserRole.CLIENT,
         name: 'Agathe',
       };
 

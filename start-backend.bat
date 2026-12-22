@@ -1,4 +1,5 @@
 @echo off
+docker compose --env-file backend\.env up -d
 cd backend
-npm install
+call npm install
 npm run start:dev

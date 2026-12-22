@@ -1,12 +1,23 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Program } from './program.entity';
 import { ProgramDay, DayType } from './program-day.entity';
 import { ProgramExercise } from './program-exercise.entity';
+import { CreateProgramDto } from './dto/create-program.dto';
 import { ClientsService } from '../clients/clients.service';
 import { ExercisesService } from '../exercises/exercises.service';
 import { MailService } from '../mail/mail.service';
+import { RequestStatus } from '../requests/request.entity';
+import { UserRole } from '../users/user.entity';
+
+/** Utilisateur authentifié à l'origine de l'action. */
+export interface Actor {
+  id: number;
+  role: UserRole;
+}
+
+const PROGRAM_RELATIONS = ['client', 'client.user', 'coach', 'days', 'days.exercises', 'days.exercises.exercise'];
 
 @Injectable()
 export class ProgramsService {
@@ -19,78 +30,107 @@ export class ProgramsService {
     private mailService: MailService,
   ) {}
 
-  async createProgram(coachId: number, clientId: number, data: { startDate?: Date; duration?: string; days: number }) {
-    const client = await this.clientsService.findById(clientId);
-    const program = this.programRepo.create({
-      client,
-      coach: { id: coachId } as any,
-      startDate: data.startDate,
-      duration: data.duration,
-    });
-    const saved = await this.programRepo.save(program);
+  // ── Contrôles de propriété (OWASP A01) ──────────────────────────────────────
+  // Une ressource d'autrui répond 404, comme une ressource inexistante :
+  // répondre 403 confirmerait qu'un identifiant deviné existe.
 
-    const days: ProgramDay[] = [];
-    for (let i = 1; i <= data.days; i++) {
-      const day = this.dayRepo.create({ program: saved, dayNumber: i, type: DayType.WORKOUT });
-      days.push(await this.dayRepo.save(day));
+  /** Lecture : l'admin, le coach auteur, ou le client destinataire une fois le programme envoyé. */
+  async findByIdFor(actor: Actor, id: number) {
+    const program = await this.findById(id);
+    const allowed =
+      actor.role === UserRole.ADMIN ||
+      (actor.role === UserRole.COACH && program.coach?.id === actor.id) ||
+      (actor.role === UserRole.CLIENT && program.sent && program.client?.user?.id === actor.id);
+    if (!allowed) throw new NotFoundException('Programme introuvable');
+    return program;
+  }
+
+  /** Écriture : uniquement le coach auteur, et tant que le programme n'est pas envoyé. */
+  private assertEditableBy(coachId: number, program: Program | undefined | null) {
+    if (!program || program.coach?.id !== coachId) throw new NotFoundException('Programme introuvable');
+    if (program.sent) throw new ConflictException('Ce programme a été envoyé, il est verrouillé');
+  }
+
+  private async findEditableDay(coachId: number, dayId: number) {
+    const day = await this.dayRepo.findOne({
+      where: { id: dayId },
+      relations: ['program', 'program.coach'],
+      loadEagerRelations: false,
+    });
+    if (!day) throw new NotFoundException('Jour introuvable');
+    this.assertEditableBy(coachId, day.program);
+    return day;
+  }
+
+  // ── Actions du coach ────────────────────────────────────────────────────────
+
+  async createProgram(coachId: number, dto: CreateProgramDto) {
+    // Le client doit avoir une demande acceptée par CE coach
+    const client = await this.clientsService.findOneForCoach(coachId, dto.clientId, [RequestStatus.APPROVED]);
+
+    const saved = await this.programRepo.save(
+      this.programRepo.create({
+        client,
+        coach: { id: coachId } as any,
+        startDate: dto.startDate ? new Date(dto.startDate) : null,
+        duration: dto.duration,
+      }),
+    );
+    for (let i = 1; i <= dto.days; i++) {
+      await this.dayRepo.save(this.dayRepo.create({ program: saved, dayNumber: i, type: DayType.WORKOUT }));
     }
     return this.findById(saved.id);
   }
 
-  async addExerciseToDay(dayId: number, exerciseId: number, sets: number, reps: number) {
+  async addExerciseToDay(coachId: number, dayId: number, exerciseId: number, sets: number, reps: number) {
+    const day = await this.findEditableDay(coachId, dayId);
+    if (day.type === DayType.REST) throw new BadRequestException("Ce jour est un jour de repos");
     const exercise = await this.exercisesService.findById(exerciseId);
-    const day = await this.dayRepo.findOne({ where: { id: dayId } });
-    if (!day) throw new NotFoundException('Day not found');
-    const pe = this.peRepo.create({ programDay: day, exercise, sets, reps });
+    const pe = this.peRepo.create({ programDay: { id: day.id } as any, exercise, sets, reps });
     return this.peRepo.save(pe);
   }
 
-  async removeExerciseFromDay(peId: number) {
-    return this.peRepo.delete(peId);
+  async removeExerciseFromDay(coachId: number, peId: number) {
+    const pe = await this.peRepo.findOne({
+      where: { id: peId },
+      relations: ['programDay', 'programDay.program', 'programDay.program.coach'],
+      loadEagerRelations: false,
+    });
+    if (!pe) throw new NotFoundException('Exercice introuvable');
+    this.assertEditableBy(coachId, pe.programDay?.program);
+    await this.peRepo.delete(peId);
+    return { deleted: true };
   }
 
-  async setDayType(dayId: number, type: DayType) {
-    await this.dayRepo.update(dayId, { type });
-    return this.dayRepo.findOne({ where: { id: dayId } });
+  async setDayType(coachId: number, dayId: number, type: DayType) {
+    const day = await this.findEditableDay(coachId, dayId);
+    await this.dayRepo.update(day.id, { type });
+    return { id: day.id, dayNumber: day.dayNumber, type };
   }
 
-  async sendToClient(programId: number, coachId: number) {
-    const prog = await this.findById(programId);
-    if (prog.coach?.id !== coachId) throw new ForbiddenException('Not your program');
-    await this.programRepo.update(programId, { sent: true });
+  async sendToClient(coachId: number, programId: number) {
     const program = await this.findById(programId);
+    this.assertEditableBy(coachId, program);
+    const hasExercise = (program.days ?? []).some((d) => d.type === DayType.WORKOUT && d.exercises?.length > 0);
+    if (!hasExercise) throw new BadRequestException('Ajoutez au moins un exercice avant l\'envoi');
 
-    const clientEmail = program.client?.user?.email;
-    const clientName = program.client?.name;
-    const coachName = program.coach?.name || program.coach?.publicProfileName;
-    if (clientEmail && clientName && coachName) {
-      await this.mailService.sendClientProgramReady(clientEmail, clientName, coachName);
-    }
+    await this.programRepo.update(programId, { sent: true });
+    await this.mailService.notifyProgramSent(program.client?.user?.email);
+    return this.findById(programId);
+  }
 
+  // ── Lectures ────────────────────────────────────────────────────────────────
+
+  private async findById(id: number) {
+    const program = await this.programRepo.findOne({ where: { id }, relations: PROGRAM_RELATIONS });
+    if (!program) throw new NotFoundException('Programme introuvable');
     return program;
   }
 
-  async findById(id: number) {
-    const prog = await this.programRepo.findOne({
-      where: { id },
-      relations: ['client', 'client.user', 'coach', 'days', 'days.exercises', 'days.exercises.exercise'],
-    });
-    if (!prog) throw new NotFoundException('Program not found');
-    return prog;
-  }
-
-  async findByIdForUser(id: number, userId: number, role: string) {
-    const prog = await this.findById(id);
-    if (role === 'ADMIN') return prog;
-    if (role === 'COACH' && prog.coach?.id === userId) return prog;
-    if (role === 'CLIENT' && prog.client?.user?.id === userId) return prog;
-    throw new ForbiddenException('Access denied');
-  }
-
-  async findByCoach(coachId: number) {
+  findByCoach(coachId: number) {
     return this.programRepo.find({
       where: { coach: { id: coachId } },
-      relations: ['client', 'client.user', 'days'],
+      relations: ['client', 'coach', 'days'],
       order: { createdAt: 'DESC' },
     });
   }

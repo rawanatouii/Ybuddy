@@ -4,8 +4,8 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { JwtService } from '@nestjs/jwt';
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import { User, UserRole } from '../users/user.entity';
-import { MailService } from '../mail/mail.service';
 import * as bcrypt from 'bcryptjs';
+import { MailService } from '../mail/mail.service';
 
 // ── Mock repository ────────────────────────────────────────────────────────────
 const mockUser: User = {
@@ -17,7 +17,8 @@ const mockUser: User = {
   slug: 'jeanne-coach',
   publicProfileName: 'Jeanne',
   isVerified: true,
-  verificationToken: null,
+  verificationTokenHash: null,
+  verificationExpiresAt: null,
   createdAt: new Date(),
   client: null,
   coachRequests: [],
@@ -28,14 +29,13 @@ const mockRepo = {
   findOne: jest.fn(),
   create: jest.fn(),
   save: jest.fn(),
+  update: jest.fn(),
 };
+
+const mockMail = { enabled: false, sendVerification: jest.fn() };
 
 const mockJwtService = {
   sign: jest.fn().mockReturnValue('mock.jwt.token'),
-};
-
-const mockMailService = {
-  sendVerificationEmail: jest.fn(),
 };
 
 // ── Suite ──────────────────────────────────────────────────────────────────────
@@ -48,12 +48,10 @@ describe('AuthService', () => {
         AuthService,
         { provide: getRepositoryToken(User), useValue: mockRepo },
         { provide: JwtService, useValue: mockJwtService },
-        { provide: MailService, useValue: mockMailService },
+        { provide: MailService, useValue: mockMail },
       ],
     }).compile();
 
-
-    
     service = module.get<AuthService>(AuthService);
     jest.clearAllMocks();
   });
@@ -64,11 +62,11 @@ describe('AuthService', () => {
     const dto = {
       email: 'nouveau@ybuddy.com',
       password: 'motdepasse123',
-      role: UserRole.CLIENT as const,
+      role: UserRole.CLIENT,
       name: 'Agathe Client',
     };
 
-    it('crée un utilisateur et envoie un email de vérification', async () => {
+    it('crée un utilisateur et retourne un token JWT', async () => {
       mockRepo.findOne.mockResolvedValue(null);
       mockRepo.create.mockReturnValue({ ...mockUser, email: dto.email });
       mockRepo.save.mockResolvedValue({ ...mockUser, email: dto.email });
@@ -77,8 +75,8 @@ describe('AuthService', () => {
 
       expect(mockRepo.findOne).toHaveBeenCalledWith({ where: { email: dto.email } });
       expect(mockRepo.save).toHaveBeenCalledTimes(1);
-      expect(mockMailService.sendVerificationEmail).toHaveBeenCalledWith(dto.email, expect.any(String));
-      expect(result).toHaveProperty('message');
+      expect(result).toHaveProperty('access_token', 'mock.jwt.token');
+      expect((result as any).user).toHaveProperty('email', dto.email);
     });
 
     it('génère un slug automatique si non fourni', async () => {
@@ -120,6 +118,31 @@ describe('AuthService', () => {
 
       await expect(service.register(dto)).rejects.toThrow(ConflictException);
       expect(mockRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('lève ConflictException si le slug est déjà pris', async () => {
+      mockRepo.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce(mockUser);
+
+      await expect(service.register({ ...dto, slug: 'jeanne-coach' })).rejects.toThrow(ConflictException);
+      expect(mockRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('utilise un coût bcrypt de 12', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((data) => ({ ...mockUser, ...data }));
+      mockRepo.save.mockImplementation((user) => Promise.resolve(user));
+
+      await service.register(dto);
+
+      expect(bcrypt.getRounds(mockRepo.create.mock.calls[0][0].password)).toBe(12);
+    });
+
+    it('répond 409 et non 500 si deux inscriptions simultanées se croisent', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((data) => ({ ...mockUser, ...data }));
+      mockRepo.save.mockRejectedValue({ code: 'ER_DUP_ENTRY' });
+
+      await expect(service.register(dto)).rejects.toThrow(ConflictException);
     });
   });
 

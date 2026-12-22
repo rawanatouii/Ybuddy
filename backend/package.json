@@ -1,6 +1,6 @@
 {
   "name": "ybuddy-backend",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "scripts": {
     "build": "nest build",
     "start": "nest start",
@@ -8,7 +8,8 @@
     "start:prod": "node dist/main",
     "test": "jest",
     "test:watch": "jest --watch",
-    "test:cov": "jest --coverage"
+    "test:cov": "jest --coverage",
+    "seed": "node seed-exercises.js"
   },
   "jest": {
     "moduleFileExtensions": [
@@ -24,9 +25,18 @@
     "collectCoverageFrom": [
       "**/*.(t|j)s",
       "!**/*.module.ts",
+      "!**/*.spec.ts",
+      "!testing/**",
+      "!migrations/**",
       "!**/main.ts"
     ],
     "coverageDirectory": "../coverage",
+    "coverageThreshold": {
+      "global": {
+        "statements": 80,
+        "lines": 80
+      }
+    },
     "testEnvironment": "node"
   },
   "dependencies": {

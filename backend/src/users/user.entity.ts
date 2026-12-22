@@ -1,5 +1,5 @@
-import { Exclude } from 'class-transformer';
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, OneToMany, OneToOne } from 'typeorm';
+import { Exclude } from 'class-transformer';
 import { Client } from '../clients/client.entity';
 import { Request } from '../requests/request.entity';
 import { Program } from '../programs/program.entity';
@@ -18,8 +18,10 @@ export class User {
   @Column({ unique: true })
   email: string;
 
+  // select: false → jamais chargé par une requête, sauf demande explicite (login)
+  // @Exclude()    → jamais sérialisé dans une réponse
   @Exclude()
-  @Column()
+  @Column({ select: false })
   password: string;
 
   @Column({ type: 'enum', enum: UserRole, default: UserRole.CLIENT })
@@ -37,9 +39,14 @@ export class User {
   @Column({ default: false })
   isVerified: boolean;
 
+  /** Empreinte SHA-256 du jeton envoyé par e-mail : une fuite de la base ne permet pas d'activer un compte. */
   @Exclude()
-  @Column({ nullable: true })
-  verificationToken: string;
+  @Column({ nullable: true, select: false })
+  verificationTokenHash: string;
+
+  @Exclude()
+  @Column({ nullable: true, type: 'datetime', select: false })
+  verificationExpiresAt: Date;
 
   @CreateDateColumn()
   createdAt: Date;

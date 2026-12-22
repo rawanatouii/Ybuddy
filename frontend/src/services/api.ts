@@ -8,16 +8,16 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-const AUTH_ENDPOINTS = ['/auth/login', '/auth/register'];
-
 api.interceptors.response.use(
   (r) => r,
   (err) => {
-    const isAuthEndpoint = AUTH_ENDPOINTS.some((url) => err.config?.url?.includes(url));
-    if (err.response?.status === 401 && !isAuthEndpoint) {
+    // Session expirée : on nettoie et on renvoie vers la connexion avec un message (BUG-07).
+    // Un 401 sur /auth/login est un mauvais mot de passe : la page affiche l'erreur elle-même (BUG-08).
+    const isLogin = err.config?.url === '/auth/login';
+    if (err.response?.status === 401 && !isLogin) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
-      window.location.href = '/login?reason=session-expired';
+      window.location.href = '/login?expired=1';
     }
     return Promise.reject(err);
   },
@@ -28,13 +28,14 @@ export default api;
 export const authApi = {
   login: (email: string, password: string) => api.post('/auth/login', { email, password }),
   register: (data: object) => api.post('/auth/register', data),
-  verifyEmail: (token: string) => api.get(`/auth/verify-email?token=${token}`),
+  verifyEmail: (token: string) => api.post('/auth/verify-email', { token }),
   me: () => api.get('/auth/me'),
 };
 
 export const clientsApi = {
   saveProfile: (data: object) => api.post('/clients/profile', data),
   getProfile: () => api.get('/clients/profile'),
+  withdrawConsent: () => api.delete('/clients/profile/health'),
   getAll: () => api.get('/clients'),
   getById: (id: number) => api.get(`/clients/${id}`),
 };

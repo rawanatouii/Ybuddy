@@ -1,72 +1,66 @@
-import { useEffect, useState } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
-import { authApi } from '../services/api';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { CheckCircle, XCircle } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { Dumbbell, CheckCircle, XCircle } from 'lucide-react';
+import Spinner from '../components/Spinner';
+import { usePageTitle } from '../hooks/usePageTitle';
+import { safeRedirect } from '../safeRedirect';
 
 export default function VerifyEmailPage() {
-  const [searchParams] = useSearchParams();
-  const { login } = useAuth();
+  const [params] = useSearchParams();
+  const { verifyEmail } = useAuth();
+  const navigate = useNavigate();
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
-  const [errorMsg, setErrorMsg] = useState('');
+  const [error, setError] = useState('');
+  const sent = useRef(false);
+
+  usePageTitle('Confirmation de votre adresse');
 
   useEffect(() => {
-    const token = searchParams.get('token');
-    if (!token) {
-      setStatus('error');
-      setErrorMsg('Lien de vérification invalide.');
-      return;
-    }
-
-    authApi.verifyEmail(token)
-      .then(({ data }) => {
-        localStorage.setItem('token', data.access_token);
-        localStorage.setItem('user', JSON.stringify(data.user));
-        setStatus('success');
-        setTimeout(() => { window.location.href = '/'; }, 2500);
-      })
+    // Le lien est à usage unique : un seul appel, même en mode strict de React
+    if (sent.current) return;
+    sent.current = true;
+    verifyEmail(params.get('token') || '')
+      .then(() => setStatus('success'))
       .catch((err) => {
+        const message = err.response?.data?.message;
+        setError(Array.isArray(message) ? message.join('. ') : message || 'Confirmation impossible, réessayez plus tard.');
         setStatus('error');
-        setErrorMsg(err.response?.data?.message || 'Lien invalide ou expiré.');
       });
   }, []);
 
+  const goToSpace = () => {
+    const target = safeRedirect(localStorage.getItem('afterVerification'));
+    localStorage.removeItem('afterVerification');
+    navigate(target);
+  };
+
   return (
-    <div className="min-h-screen bg-navy-950 flex items-center justify-center p-6">
-      <div className="w-full max-w-md text-center">
-        <div className="flex items-center gap-2 justify-center mb-8">
-          <Dumbbell className="text-gold-500 w-7 h-7" />
-          <span className="font-display text-2xl font-bold">Y<span className="text-gold-500">buddy</span></span>
-        </div>
-
-        <div className="bg-navy-800 rounded-2xl p-8 border border-navy-600">
-          {status === 'loading' && (
-            <>
-              <div className="w-12 h-12 border-4 border-gold-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-              <h2 className="text-xl font-bold text-white">Vérification en cours…</h2>
-            </>
-          )}
-
-          {status === 'success' && (
-            <>
-              <CheckCircle className="w-16 h-16 text-gold-500 mx-auto mb-4" />
-              <h2 className="text-2xl font-bold text-white mb-2">Email vérifié !</h2>
-              <p className="text-gray-400">Votre compte est activé. Redirection vers votre espace…</p>
-            </>
-          )}
-
-          {status === 'error' && (
-            <>
-              <XCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
-              <h2 className="text-2xl font-bold text-white mb-2">Erreur de vérification</h2>
-              <p className="text-gray-400 mb-6">{errorMsg}</p>
-              <Link to="/login" className="btn-gold inline-block px-6 py-2 rounded-lg font-semibold">
-                Retour à la connexion
-              </Link>
-            </>
-          )}
-        </div>
+    <main id="main-content" tabIndex={-1} className="min-h-screen bg-navy-950 flex items-center justify-center p-6">
+      <div className="card text-center max-w-md w-full">
+        {status === 'loading' && (
+          <>
+            <h1 className="text-xl font-bold text-white">Confirmation en cours</h1>
+            <Spinner />
+          </>
+        )}
+        {status === 'success' && (
+          <div role="status">
+            <CheckCircle className="w-14 h-14 text-green-400 mx-auto mb-4" aria-hidden="true" />
+            <h1 className="text-2xl font-bold text-white mb-3">Adresse confirmée</h1>
+            <p className="text-gray-300 mb-6">Votre compte est actif.</p>
+            <button onClick={goToSpace} className="btn-gold">Continuer</button>
+          </div>
+        )}
+        {status === 'error' && (
+          <div role="alert">
+            <XCircle className="w-14 h-14 text-red-400 mx-auto mb-4" aria-hidden="true" />
+            <h1 className="text-2xl font-bold text-white mb-3">Lien non valable</h1>
+            <p className="text-gray-300 mb-6">{error}</p>
+            <Link to="/login" className="btn-outline inline-block">Se connecter</Link>
+          </div>
+        )}
       </div>
-    </div>
+    </main>
   );
 }

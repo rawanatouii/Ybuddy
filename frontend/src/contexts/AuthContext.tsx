@@ -13,7 +13,9 @@ interface AuthContextType {
   user: User | null;
   token: string | null;
   login: (email: string, password: string) => Promise<void>;
-  register: (data: object) => Promise<void>;
+  /** Renvoie true si le compte doit d'abord être confirmé par e-mail. */
+  register: (data: object) => Promise<boolean>;
+  verifyEmail: (token: string) => Promise<void>;
   logout: () => void;
   loading: boolean;
 }
@@ -33,17 +35,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLoading(false);
   }, [token]);
 
-  const login = async (email: string, password: string) => {
-    const { data } = await authApi.login(email, password);
+  const openSession = (data: { access_token: string; user: User }) => {
     localStorage.setItem('token', data.access_token);
     localStorage.setItem('user', JSON.stringify(data.user));
     setToken(data.access_token);
     setUser(data.user);
   };
 
+  const login = async (email: string, password: string) => {
+    const { data } = await authApi.login(email, password);
+    openSession(data);
+  };
+
   const register = async (registerData: object) => {
-    await authApi.register(registerData);
-    // Registration now requires email verification — no token returned
+    const { data } = await authApi.register(registerData);
+    if (data.verificationRequired) return true;
+    openSession(data);
+    return false;
+  };
+
+  const verifyEmail = async (token: string) => {
+    const { data } = await authApi.verifyEmail(token);
+    openSession(data);
   };
 
   const logout = () => {
@@ -54,7 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, login, register, logout, loading }}>
+    <AuthContext.Provider value={{ user, token, login, register, verifyEmail, logout, loading }}>
       {children}
     </AuthContext.Provider>
   );

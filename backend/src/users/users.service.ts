@@ -1,61 +1,54 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
 import { ConfigService } from '@nestjs/config';
 import { User, UserRole } from './user.entity';
 
+/** Coût bcrypt : 2^12 itérations, recommandation OWASP (10 minimum). */
+export const BCRYPT_COST = 12;
+
 @Injectable()
 export class UsersService implements OnModuleInit {
+  private readonly logger = new Logger('Users');
+
   constructor(
     @InjectRepository(User) private userRepo: Repository<User>,
     private config: ConfigService,
   ) {}
 
+  /** Crée le compte administrateur au premier démarrage, uniquement depuis l'environnement. */
   async onModuleInit() {
-    const adminEmail = this.config.get('ADMIN_EMAIL');
-    const adminPassword = this.config.get('ADMIN_PASSWORD');
-    const exists = await this.userRepo.findOne({ where: { email: adminEmail } });
-    if (!exists) {
-      const hash = await bcrypt.hash(adminPassword, 10);
-      await this.userRepo.save(
-        this.userRepo.create({
-          email: adminEmail,
-          password: hash,
-          role: UserRole.ADMIN,
-          name: 'Super Admin',
-          slug: 'superadmin',
-          publicProfileName: 'Super Admin',
-          isVerified: true,
-        }),
-      );
-      console.log('Admin seeded:', adminEmail);
-    }
+    const email = this.config.get('ADMIN_EMAIL');
+    const password = this.config.get('ADMIN_PASSWORD');
+    if (!email || !password) return;
+
+    const exists = await this.userRepo.findOne({ where: { email } });
+    if (exists) return;
+
+    await this.userRepo.save(
+      this.userRepo.create({
+        email,
+        password: await bcrypt.hash(password, BCRYPT_COST),
+        role: UserRole.ADMIN,
+        name: 'Super Admin',
+        slug: 'superadmin',
+        publicProfileName: 'Super Admin',
+        isVerified: true,
+      }),
+    );
+    this.logger.log('Compte administrateur initialisé');
   }
 
   findById(id: number) {
     return this.userRepo.findOne({ where: { id } });
   }
 
-  findByEmail(email: string) {
-    return this.userRepo.findOne({ where: { email } });
-  }
-
   findBySlug(slug: string) {
-    return this.userRepo.findOne({
-      where: { slug, role: UserRole.COACH },
-      select: ['id', 'name', 'publicProfileName', 'slug', 'role', 'createdAt'],
-    });
+    return this.userRepo.findOne({ where: { slug, role: UserRole.COACH } });
   }
 
   findAllCoaches() {
-    return this.userRepo.find({
-      where: { role: UserRole.COACH },
-      select: ['id', 'name', 'publicProfileName', 'slug', 'role', 'createdAt'],
-    });
-  }
-
-  findAll() {
-    return this.userRepo.find({ select: ['id', 'email', 'role', 'name', 'slug', 'createdAt'] });
+    return this.userRepo.find({ where: { role: UserRole.COACH } });
   }
 }

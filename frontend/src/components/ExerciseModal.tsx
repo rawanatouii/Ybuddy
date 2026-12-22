@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { MUSCLE_LABELS } from '../labels';
 import { X, Dumbbell } from 'lucide-react';
 
 interface Exercise {
@@ -16,12 +17,33 @@ interface Props {
 }
 
 export default function ExerciseModal({ exercise, onClose }: Props) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // RGAA 7.1 et 12.9 : le focus entre dans la fenêtre, y reste, puis revient au bouton d'origine
   useEffect(() => {
     if (!exercise) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const opener = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseRef.current();
+      if (e.key !== 'Tab' || !dialogRef.current) return;
+      const items = dialogRef.current.querySelectorAll<HTMLElement>('button, video[controls], a[href]');
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [exercise, onClose]);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      opener?.focus();
+    };
+  }, [exercise]);
+
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   if (!exercise) return null;
 
@@ -35,25 +57,30 @@ export default function ExerciseModal({ exercise, onClose }: Props) {
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="exercise-title"
         className="bg-navy-900 border border-navy-700 rounded-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex items-start justify-between p-5 border-b border-navy-800">
           <div>
-            <h2 className="text-lg font-bold text-white">{exercise.name}</h2>
+            <h2 id="exercise-title" className="text-lg font-bold text-white">{exercise.name}</h2>
             {exercise.muscleGroup && (
-              <span className="text-xs text-gold-400 capitalize">
-                {exercise.muscleGroup.replace('_', ' ')}
+              <span className="text-xs text-gold-400">
+                {MUSCLE_LABELS[exercise.muscleGroup] ?? exercise.muscleGroup}
               </span>
             )}
           </div>
           <button
+            ref={closeRef}
             onClick={onClose}
-            className="text-gray-500 hover:text-white transition-colors ml-4"
+            className="text-gray-300 hover:text-white transition-colors ml-4"
             aria-label="Fermer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -63,7 +90,8 @@ export default function ExerciseModal({ exercise, onClose }: Props) {
             <video
               key={exercise.videoUrl}
               src={exercise.videoUrl}
-              autoPlay
+              autoPlay={!reducedMotion}
+              aria-label={`Démonstration : ${exercise.name}`}
               loop
               muted
               playsInline
@@ -77,8 +105,8 @@ export default function ExerciseModal({ exercise, onClose }: Props) {
               className="w-full h-full object-contain"
             />
           ) : (
-            <div className="flex flex-col items-center gap-2 text-gray-600">
-              <Dumbbell className="w-10 h-10" />
+            <div className="flex flex-col items-center gap-2 text-gray-400">
+              <Dumbbell className="w-10 h-10" aria-hidden="true" />
               <span className="text-sm">Pas de vidéo disponible</span>
             </div>
           )}

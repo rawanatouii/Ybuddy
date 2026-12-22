@@ -1,19 +1,32 @@
 #!/usr/bin/env bash
-# Run from the repo root on the server (e.g. /opt/ybuddy) after a git pull.
+# Déploie un commit précis, vérifie la santé, et revient en arrière si l'API ne répond pas.
+# Usage : bash deploy/deploy.sh <commit>
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if [ ! -f .env ]; then
-  echo "Missing .env (copy .env.prod.example -> .env and fill it in first)" >&2
-  exit 1
-fi
-if [ ! -f backend/.env ]; then
-  echo "Missing backend/.env (copy backend/.env.prod.example -> backend/.env and fill it in first)" >&2
-  exit 1
+TARGET="${1:?commit à déployer}"
+PREVIOUS="$(git rev-parse HEAD)"
+COMPOSE="docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env"
+
+release() {
+  git checkout --quiet --detach "$1" &&
+    $COMPOSE up -d --build --wait --wait-timeout 180
+}
+
+# 1. Sauvegarde avant toute migration (sauf premier déploiement)
+if $COMPOSE ps --status running --services 2>/dev/null | grep -qx db; then
+  bash deploy/backup.sh
 fi
 
-echo "==> Building and starting containers"
-docker compose -f docker-compose.prod.yml up -d --build
+# 2. Nouvelle version
+git fetch --quiet origin
+if release "$TARGET"; then
+  echo "Déploiement réussi : $TARGET"
+  exit 0
+fi
 
-echo "==> Status"
-docker compose -f docker-compose.prod.yml ps
+# 3. Retour arrière automatique
+echo "Échec du contrôle de santé, retour à $PREVIOUS" >&2
+$COMPOSE logs --tail 50 api >&2 || true
+release "$PREVIOUS"
+exit 1

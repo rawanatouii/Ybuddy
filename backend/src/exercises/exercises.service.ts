@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Exercise, MuscleGroup } from './exercise.entity';
@@ -7,19 +7,20 @@ import { Exercise, MuscleGroup } from './exercise.entity';
 export class ExercisesService {
   constructor(@InjectRepository(Exercise) private exerciseRepo: Repository<Exercise>) {}
 
-  create(data: Partial<Exercise>) {
+  async create(data: Partial<Exercise>) {
+    const duplicate = await this.exerciseRepo.findOne({ where: { name: data.name } });
+    if (duplicate) throw new ConflictException('Un exercice porte déjà ce nom');
     const ex = this.exerciseRepo.create(data);
     return this.exerciseRepo.save(ex);
   }
 
   findAll(muscleGroup?: MuscleGroup) {
-    if (muscleGroup) return this.exerciseRepo.find({ where: { muscleGroup } });
-    return this.exerciseRepo.find();
+    return this.exerciseRepo.find({ where: muscleGroup ? { muscleGroup } : {}, order: { name: 'ASC' } });
   }
 
   async findById(id: number) {
     const ex = await this.exerciseRepo.findOne({ where: { id } });
-    if (!ex) throw new NotFoundException('Exercise not found');
+    if (!ex) throw new NotFoundException('Exercice introuvable');
     return ex;
   }
 
@@ -31,6 +32,11 @@ export class ExercisesService {
 
   async remove(id: number) {
     await this.findById(id);
-    return this.exerciseRepo.delete(id);
+    try {
+      await this.exerciseRepo.delete(id);
+    } catch {
+      throw new ConflictException('Cet exercice est utilisé dans un programme');
+    }
+    return { deleted: true };
   }
 }

@@ -7,7 +7,12 @@ const https = require('https');
 const mysql = require('mysql2/promise');
 require('dotenv').config();
 
-const RAPIDAPI_KEY = '9d57e954e6msh0976dc6ce233e55p1c0503jsn50b6b5b1c540';
+// Clé lue dans l'environnement : ne jamais l'écrire dans le code (OWASP A02)
+const RAPIDAPI_KEY = process.env.RAPIDAPI_KEY;
+if (!RAPIDAPI_KEY) {
+  console.error('RAPIDAPI_KEY absente : ajoutez-la dans backend/.env');
+  process.exit(1);
+}
 const API_HOST = 'edb-with-videos-and-images-by-ascendapi.p.rapidapi.com';
 
 const MUSCLE_MAP = {
@@ -79,7 +84,7 @@ async function main() {
     host: process.env.DB_HOST || 'localhost',
     port: parseInt(process.env.DB_PORT || '3307'),
     user: process.env.DB_USERNAME || 'ybuddy',
-    password: process.env.DB_PASSWORD || 'ybuddy_pass',
+    password: process.env.DB_PASSWORD,
     database: process.env.DB_DATABASE || 'ybuddy_db',
   });
 
