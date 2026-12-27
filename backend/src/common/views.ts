@@ -1,5 +1,6 @@
 import { Client } from '../clients/client.entity';
 import { Program } from '../programs/program.entity';
+import { ProgramChangeRequest } from '../programs/change-request.entity';
 import { Request, RequestStatus } from '../requests/request.entity';
 import { User } from '../users/user.entity';
 
@@ -84,21 +85,39 @@ export function toAdminRequest(request: Request) {
   };
 }
 
+/** Demande de modification : visible du client qui l'a écrite et de son coach, jamais de l'administrateur. */
+export function toChangeRequest(change: ProgramChangeRequest) {
+  return {
+    id: change.id,
+    reason: change.reason,
+    dayNumber: change.dayNumber ?? null,
+    message: change.message,
+    status: change.status,
+    createdAt: change.createdAt,
+  };
+}
+
 /** Programme : contenu sportif uniquement, sans donnée de santé ni donnée de compte. */
-export function toProgram(program: Program) {
+export function toProgram(program: Program & { pendingChange?: ProgramChangeRequest }) {
   return {
     id: program.id,
     startDate: program.startDate ?? null,
     duration: program.duration,
     sent: program.sent,
+    version: program.version,
+    previousId: program.previousId ?? null,
+    archived: program.archived,
     createdAt: program.createdAt,
     client: program.client ? toMinimalClient(program.client) : undefined,
     coach: program.coach ? toPublicCoach(program.coach) : undefined,
+    pendingChange: program.pendingChange ? toChangeRequest(program.pendingChange) : null,
     days: (program.days ?? []).map((day) => ({
       id: day.id,
       dayNumber: day.dayNumber,
       type: day.type,
-      exercises: (day.exercises ?? []).map((pe) => ({
+      title: day.title ?? null,
+      // Ordre d'ajout, stable après une modification des séries
+      exercises: [...(day.exercises ?? [])].sort((a, b) => a.id - b.id).map((pe) => ({
         id: pe.id,
         sets: pe.sets,
         reps: pe.reps,

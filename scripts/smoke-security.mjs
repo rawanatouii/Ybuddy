@@ -29,6 +29,14 @@ const register = async (name, role) => {
   return { slug, token: res.body?.access_token, status: res.status };
 };
 
+/** Le catalogue est vide sur une base neuve : l'administrateur de test y crée un exercice. */
+async function firstExercise() {
+  const list = await call('GET', '/exercises', coachA.token);
+  if (list.body?.length) return list.body[0].id;
+  const login = await call('POST', '/auth/login', null, { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD });
+  return (await call('POST', '/exercises', login.body?.access_token, { name: `Squat ${run}`, muscleGroup: 'legs' })).body?.id;
+}
+
 const clean = (raw) => !raw.includes('$2') && !raw.includes('@example.com');
 
 check('API et base disponibles', (await call('GET', '/health')).status === 200);
@@ -70,8 +78,30 @@ check('Client : programme non envoyé invisible', (await call('GET', `/programs/
 check('Autre client : programme invisible', (await call('GET', `/programs/${id}`, clientB.token)).status === 404);
 check('Envoi d\'un programme vide refusé', (await call('POST', `/programs/${id}/send`, coachA.token)).status === 400);
 
+// Modification d'un programme envoyé : versions et demandes du client
+const added = await call('POST', `/programs/day/${day}/exercises`, coachA.token, { exerciseId: await firstExercise(), sets: 4, reps: 12 });
+check('Exercice ajouté', added.status === 201);
+check('Autre coach : ne change pas les séries', (await call('PATCH', `/programs/day/exercise/${added.body?.id}`, coachB.token, { sets: 1, reps: 1 })).status === 404);
+check('Coach auteur : change les séries', (await call('PATCH', `/programs/day/exercise/${added.body?.id}`, coachA.token, { sets: 5, reps: 8 })).status === 200);
+check('Coach auteur : donne un titre au jour', (await call('PATCH', `/programs/day/${day}/title`, coachA.token, { title: 'Pull' })).body?.title === 'Pull');
+check('Programme envoyé', (await call('POST', `/programs/${id}/send`, coachA.token)).status === 200);
+check('Programme envoyé verrouillé', (await call('PATCH', `/programs/day/${day}/title`, coachA.token, { title: 'Push' })).status === 409);
+const change = { reason: 'pain', dayNumber: 1, message: 'Douleur au genou pendant la séance' };
+check('Autre client : ne demande pas de modification', (await call('POST', `/programs/${id}/change-requests`, clientB.token, change)).status === 404);
+check('Client : demande une modification', (await call('POST', `/programs/${id}/change-requests`, clientA.token, change)).status === 201);
+check('Autre coach : ne crée pas de version', (await call('POST', `/programs/${id}/revise`, coachB.token)).status === 404);
+const v2 = await call('POST', `/programs/${id}/revise`, coachA.token);
+const copied = v2.body?.days?.find((d) => d.dayNumber === 1);
+check('Version 2 : copie complète et demande visible', v2.body?.version === 2 && copied?.title === 'Pull' && copied.exercises[0]?.sets === 5 && !!v2.body.pendingChange);
+check('Client : version 2 invisible avant envoi', (await call('GET', `/programs/${v2.body?.id}`, clientA.token)).status === 404);
+check('Version 2 envoyée', (await call('POST', `/programs/${v2.body?.id}/send`, coachA.token)).status === 200);
+const mine = await call('GET', '/programs/client/mine', clientA.token);
+check('Client : seule la version 2 est affichée', mine.body?.length === 1 && mine.body[0].version === 2 && mine.body[0].pendingChange === null);
+check('Seconde demande enregistrée', (await call('POST', `/programs/${v2.body?.id}/change-requests`, clientA.token, change)).status === 201);
+
 const erased = await call('DELETE', '/clients/profile/health', clientA.token);
 check('Retrait du consentement : données effacées', erased.status === 200 && erased.body.diseases === null);
+check('Retrait du consentement : texte des demandes effacé', !(await call('GET', '/programs/coach/mine', coachA.token)).raw.includes('Douleur au genou'));
 
 const start = performance.now();
 await call('POST', '/auth/login', null, { email: `${coachA.slug}@example.com`, password: PASSWORD });

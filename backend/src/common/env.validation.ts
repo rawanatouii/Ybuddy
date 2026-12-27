@@ -14,6 +14,14 @@ export function validateEnv(env: Record<string, any>) {
   if (env.ADMIN_EMAIL && (!env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.length < 12)) {
     errors.push('ADMIN_PASSWORD doit contenir 12 caractères minimum');
   }
+  if (env.SMTP_HOST) {
+    for (const key of ['SMTP_USER', 'SMTP_PASS', 'SMTP_FROM']) {
+      if (!env[key]) errors.push(`${key} est obligatoire quand SMTP_HOST est défini`);
+    }
+    if (/@example\.(com|org)|@localhost/.test(String(env.SMTP_FROM))) {
+      errors.push('SMTP_FROM doit être un expéditeur réel, validé chez le fournisseur SMTP');
+    }
+  }
   if (env.NODE_ENV === 'production') {
     if (String(env.DB_PASSWORD).startsWith('CHANGE_ME')) errors.push('DB_PASSWORD doit être changé en production');
     if (!String(env.FRONTEND_URL || '').startsWith('https://')) {

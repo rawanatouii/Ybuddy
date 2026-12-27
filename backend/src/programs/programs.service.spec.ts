@@ -3,6 +3,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { ProgramsService } from './programs.service';
 import { Program } from './program.entity';
+import { ProgramChangeRequest } from './change-request.entity';
 import { ProgramDay, DayType } from './program-day.entity';
 import { ProgramExercise } from './program-exercise.entity';
 import { ClientsService } from '../clients/clients.service';
@@ -19,6 +20,7 @@ const mockExercise = { id: 5, name: 'Squat', muscleGroup: 'legs' };
 const mockProgramRepo = { create: jest.fn(), save: jest.fn(), update: jest.fn(), find: jest.fn(), findOne: jest.fn() };
 const mockDayRepo = { create: jest.fn(), save: jest.fn(), update: jest.fn(), findOne: jest.fn() };
 const mockPeRepo = { create: jest.fn(), save: jest.fn(), delete: jest.fn(), findOne: jest.fn() };
+const mockChangeRepo = { create: jest.fn(), save: jest.fn(), update: jest.fn(), find: jest.fn() };
 const mockClientsService = { findOneForCoach: jest.fn(), findByUser: jest.fn() };
 const mockExercisesService = { findById: jest.fn() };
 const mockMailService = { notifyProgramSent: jest.fn() };
@@ -43,6 +45,7 @@ describe('ProgramsService', () => {
         { provide: getRepositoryToken(Program), useValue: mockProgramRepo },
         { provide: getRepositoryToken(ProgramDay), useValue: mockDayRepo },
         { provide: getRepositoryToken(ProgramExercise), useValue: mockPeRepo },
+        { provide: getRepositoryToken(ProgramChangeRequest), useValue: mockChangeRepo },
         { provide: ClientsService, useValue: mockClientsService },
         { provide: ExercisesService, useValue: mockExercisesService },
         { provide: MailService, useValue: mockMailService },
@@ -51,6 +54,7 @@ describe('ProgramsService', () => {
 
     service = module.get<ProgramsService>(ProgramsService);
     jest.resetAllMocks();
+    mockChangeRepo.find.mockResolvedValue([]);
   });
 
   describe('createProgram', () => {
@@ -139,7 +143,7 @@ describe('ProgramsService', () => {
       mockProgramRepo.findOne.mockResolvedValue(buildProgram());
       await service.sendToClient(COACH, 1);
       expect(mockProgramRepo.update).toHaveBeenCalledWith(1, { sent: true });
-      expect(mockMailService.notifyProgramSent).toHaveBeenCalledWith('alice@test.fr');
+      expect(mockMailService.notifyProgramSent).toHaveBeenCalledWith('alice@test.fr', false);
     });
 
     it('refuse un programme sans exercice', async () => {
@@ -185,7 +189,7 @@ describe('ProgramsService', () => {
       mockProgramRepo.find.mockResolvedValue([{ id: 1 }, { id: 2 }]);
       const result = await service.findByClient(10);
       expect(mockProgramRepo.find).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { client: { id: 1 }, sent: true } }),
+        expect.objectContaining({ where: { client: { id: 1 }, sent: true, archived: false } }),
       );
       expect(result).toHaveLength(2);
     });
@@ -201,7 +205,7 @@ describe('ProgramsService', () => {
     mockProgramRepo.find.mockResolvedValue([{ id: 2 }, { id: 1 }]);
     await service.findByCoach(COACH);
     expect(mockProgramRepo.find).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { coach: { id: COACH } }, order: { createdAt: 'DESC' } }),
+      expect.objectContaining({ where: { coach: { id: COACH }, archived: false }, order: { createdAt: 'DESC' } }),
     );
   });
 });

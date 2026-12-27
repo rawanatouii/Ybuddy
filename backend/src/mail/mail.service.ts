@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 
@@ -9,11 +9,13 @@ import * as nodemailer from 'nodemailer';
  * - Sans SMTP_HOST (développement), l'envoi est simulé dans les logs.
  */
 @Injectable()
-export class MailService {
+export class MailService implements OnModuleInit {
   private readonly logger = new Logger('Mail');
   private readonly transporter: any;
   private readonly from: string;
   private readonly appUrl: string;
+  /** État visible par l'administrateur : off (non configuré), ok, error (dernier essai en échec). */
+  status: 'off' | 'ok' | 'error' = 'off';
 
   constructor(config: ConfigService) {
     this.from = config.get('SMTP_FROM') || 'Ybuddy <no-reply@localhost>';
@@ -28,6 +30,27 @@ export class MailService {
         requireTLS: port !== 465,
         auth: { user: config.get('SMTP_USER'), pass: config.get('SMTP_PASS') },
       });
+    }
+  }
+
+  /** Teste la connexion SMTP au démarrage, sans le bloquer : une mauvaise clé se voit tout de suite dans les logs. */
+  onModuleInit() {
+    if (!this.transporter) {
+      this.logger.warn("SMTP_HOST absent : aucun e-mail ne part et les adresses ne sont pas vérifiées");
+      return;
+    }
+    // Volontairement sans await : l'API démarre même si le serveur SMTP est lent
+    void this.checkConnection();
+  }
+
+  async checkConnection() {
+    try {
+      await this.transporter.verify();
+      this.status = 'ok';
+      this.logger.log('Connexion SMTP réussie, vérification des adresses active');
+    } catch (err: any) {
+      this.status = 'error';
+      this.logger.error(`Connexion SMTP impossible : ${err.message}`);
     }
   }
 
@@ -62,11 +85,22 @@ export class MailService {
     );
   }
 
-  notifyProgramSent(clientEmail: string) {
+  notifyProgramSent(clientEmail: string, updated = false) {
     return this.send(
       clientEmail,
-      'Votre programme est prêt',
-      `Votre programme d'entraînement est disponible : ${this.appUrl}/client`,
+      updated ? 'Votre programme a été mis à jour' : 'Votre programme est prêt',
+      updated
+        ? `Votre coach a modifié votre programme. La nouvelle version est disponible : ${this.appUrl}/client`
+        : `Votre programme d'entraînement est disponible : ${this.appUrl}/client`,
+    );
+  }
+
+  /** Le motif et le texte du client restent dans l'application : ils peuvent parler de santé. */
+  notifyChangeRequested(coachEmail: string) {
+    return this.send(
+      coachEmail,
+      'Demande de modification de programme',
+      `Un client demande une modification de son programme. Connectez-vous pour la consulter : ${this.appUrl}/coach`,
     );
   }
 
@@ -78,8 +112,10 @@ export class MailService {
     }
     try {
       await this.transporter.sendMail({ from: this.from, to, subject, text });
+      this.status = 'ok';
       return true;
     } catch (err: any) {
+      this.status = 'error';
       this.logger.error(`Échec d'envoi « ${subject} » : ${err.message}`);
       return false;
     }

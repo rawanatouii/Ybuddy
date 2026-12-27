@@ -2,6 +2,23 @@
 
 Format [Keep a Changelog](https://keepachangelog.com/fr/), versionnement [SemVer](https://semver.org/lang/fr/).
 
+## [1.3.0] - Décembre 2026
+
+### Ajouté
+- Le client demande une modification de son programme par formulaire (motif, jour, message), le coach est prévenu par e-mail
+- Le coach modifie un programme envoyé en créant une nouvelle version ; le client garde l'ancienne jusqu'à l'envoi
+- Séries et répétitions modifiables exercice par exercice, titre libre pour chaque jour
+- Fiche du client affichée pendant la composition du programme
+- Champ de précision quand le client choisit « Autre » (blessure, problème de santé)
+
+### Corrigé
+- E-mails : connexion SMTP testée au démarrage, configuration incomplète refusée, panne signalée à l'administrateur
+- `deploy/test-mail.sh` vérifie l'envoi réel depuis le serveur
+
+### Sécurité
+- Demandes de modification : réservées au client destinataire et à son coach, absentes de l'e-mail et des réponses administrateur
+- Le retrait du consentement efface aussi le texte de ces demandes
+
 ## [1.2.1] - Décembre 2026
 
 ### Sécurité

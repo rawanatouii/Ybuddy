@@ -32,6 +32,7 @@ node scripts/smoke-security.mjs                # contrôle d'une API démarrée 
 cd /opt/ybuddy
 cp deploy/.env.example deploy/.env             # domaine, secrets, SMTP
 bash deploy/deploy.sh "$(git rev-parse origin/main)"
+bash deploy/test-mail.sh vous@exemple.fr       # vérifie l'envoi réel des e-mails
 ```
 
 Le job `deploy` fait la même chose à chaque push sur `main` si la variable de dépôt `DEPLOY_ENABLED` vaut `true` et si les secrets `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` et `VPS_KNOWN_HOSTS` existent.
@@ -43,7 +44,8 @@ Le job `deploy` fait la même chose à chaque push sur `main` si la variable de 
 | Profil public d'un coach | nom, accroche, lien | idem | idem | idem |
 | Fiche santé d'un client | non | la sienne | clients qui l'ont sollicité | nom seulement |
 | Demandes | non | les siennes | celles reçues | sans donnée de santé |
-| Programmes | non | reçus | les siens, modifiables avant envoi | lecture |
+| Programmes | non | reçus | les siens ; après envoi, par une nouvelle version | lecture |
+| Demandes de modification | non | les siennes | celles de ses clients | non |
 | Catalogue d'exercices | non | lecture | lecture | gestion |
 | Utilisateurs et statistiques | non | non | non | lecture, suppression d'un compte |
 

@@ -19,6 +19,7 @@ import { Exercise } from '../exercises/exercise.entity';
 import { ExercisesController } from '../exercises/exercises.controller';
 import { ExercisesService } from '../exercises/exercises.service';
 import { MailService } from '../mail/mail.service';
+import { ProgramChangeRequest } from '../programs/change-request.entity';
 import { ProgramDay } from '../programs/program-day.entity';
 import { ProgramExercise } from '../programs/program-exercise.entity';
 import { Program } from '../programs/program.entity';
@@ -59,12 +60,36 @@ export async function createTestApp() {
       .map((d) => ({ ...d, exercises: programExercises.rows.filter((pe) => pe.programDay.id === d.id) })),
   }));
 
+  // Reproduit la cascade TypeORM : enregistrer un programme enregistre ses jours et leurs exercices
+  const saveProgram = programs.save.bind(programs);
+  programs.save = async (entity: any) => {
+    const { days: newDays = [], ...program } = entity;
+    const saved = await saveProgram(program);
+    saved.client = clients.rows.find((c) => c.id === saved.client.id);
+    for (const { exercises: items = [], ...day } of newDays) {
+      const savedDay = await days.save({ ...day, program: { id: saved.id } });
+      for (const pe of items) {
+        await programExercises.save({
+          ...pe,
+          exercise: exercises.rows.find((e) => e.id === pe.exercise.id),
+          programDay: { id: savedDay.id },
+        });
+      }
+    }
+    return saved;
+  };
+  const changeRequests: InMemoryRepository = new InMemoryRepository((c) => ({
+    program: programs.rows.find((p) => p.id === c.program.id),
+  }));
+
   const mail = {
+    status: 'off',
     enabled: false,
     sendVerification: jest.fn(),
     notifyNewRequest: jest.fn(),
     notifyRequestStatus: jest.fn(),
     notifyProgramSent: jest.fn(),
+    notifyChangeRequested: jest.fn(),
   };
 
   const securityLogger = {
@@ -122,6 +147,7 @@ export async function createTestApp() {
       { provide: getRepositoryToken(Request), useValue: requests },
       { provide: getRepositoryToken(Exercise), useValue: exercises },
       { provide: getRepositoryToken(Program), useValue: programs },
+      { provide: getRepositoryToken(ProgramChangeRequest), useValue: changeRequests },
       { provide: getRepositoryToken(ProgramDay), useValue: days },
       { provide: getRepositoryToken(ProgramExercise), useValue: programExercises },
     ],
@@ -164,5 +190,5 @@ export async function createTestApp() {
     return { status: res.status, raw, body: raw ? JSON.parse(raw) : null };
   };
 
-  return { app, call, addUser, mail, securityLogger, jwt, exercises, users, clients, programs, requests };
+  return { app, call, addUser, mail, securityLogger, jwt, exercises, users, clients, programs, requests, changeRequests };
 }

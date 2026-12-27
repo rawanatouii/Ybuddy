@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Client } from './client.entity';
 import { CreateClientDto } from './dto/create-client.dto';
+import { ProgramChangeRequest } from '../programs/change-request.entity';
 import { RequestStatus } from '../requests/request.entity';
 import { OwnershipException } from '../security/ownership.exception';
 import { User } from '../users/user.entity';
@@ -12,7 +13,10 @@ const VISIBLE_STATUSES = [RequestStatus.PENDING, RequestStatus.APPROVED];
 
 @Injectable()
 export class ClientsService {
-  constructor(@InjectRepository(Client) private clientRepo: Repository<Client>) {}
+  constructor(
+    @InjectRepository(Client) private clientRepo: Repository<Client>,
+    @InjectRepository(ProgramChangeRequest) private changeRepo: Repository<ProgramChangeRequest>,
+  ) {}
 
   async createOrUpdate(user: User, dto: CreateClientDto) {
     const { healthConsent, ...data } = dto;
@@ -72,6 +76,10 @@ export class ClientsService {
       diet: null,
       healthConsentAt: null,
     });
-    return this.clientRepo.save(client);
+    const saved = await this.clientRepo.save(client);
+    // Les demandes de modification sont du texte libre : elles peuvent citer une douleur ou une blessure
+    const changes = await this.changeRepo.find({ where: { program: { client: { id: client.id } } } });
+    if (changes.length) await this.changeRepo.delete(changes.map((c) => c.id));
+    return saved;
   }
 }

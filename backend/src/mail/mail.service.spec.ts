@@ -44,6 +44,31 @@ describe('MailService', () => {
     expect(sendMail.mock.calls[1][0].subject).not.toContain('acceptée');
   });
 
+  it('distingue un nouveau programme d\'une mise à jour, et ne cite jamais la demande du client', async () => {
+    sendMail.mockResolvedValue({});
+    const service = build({ SMTP_HOST: 'smtp.test' });
+    await service.notifyProgramSent('client@test.fr', true);
+    await service.notifyChangeRequested('coach@test.fr');
+    expect(sendMail.mock.calls[0][0].subject).toContain('mis à jour');
+    expect(sendMail.mock.calls[1][0].text).toContain('/coach');
+  });
+
+  it('teste la connexion SMTP au démarrage et expose son état', async () => {
+    const verify = jest.fn();
+    (nodemailer.createTransport as jest.Mock).mockReturnValue({ sendMail, verify });
+    const service = build({ SMTP_HOST: 'smtp.test' });
+    verify.mockResolvedValue(true);
+    await service.checkConnection();
+    expect(service.status).toBe('ok');
+    verify.mockRejectedValue(new Error('535 Authentication failed'));
+    await service.checkConnection();
+    expect(service.status).toBe('error');
+
+    const off = build({});
+    off.onModuleInit();
+    expect(off.status).toBe('off');
+  });
+
   it('une panne SMTP ne fait pas échouer l\'action métier', async () => {
     sendMail.mockRejectedValue(new Error('SMTP indisponible'));
     expect(await build({ SMTP_HOST: 'smtp.test' }).notifyNewRequest('coach@test.fr')).toBe(false);

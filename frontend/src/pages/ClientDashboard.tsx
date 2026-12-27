@@ -76,7 +76,8 @@ export default function ClientDashboard() {
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="font-semibold text-white">Programme de {prog.coach?.publicProfileName || prog.coach?.name}</p>
-                    <p className="text-gray-400 text-sm">{prog.duration} · {prog.days?.length} jours</p>
+                    <p className="text-gray-400 text-sm">{prog.duration} · {prog.days?.length} jours{prog.version > 1 && ` · Version ${prog.version}`}</p>
+                    {prog.pendingChange && <p className="text-yellow-400 text-sm mt-1">Modification demandée</p>}
                   </div>
                   <span className="badge-gold">Ouvrir</span>
                 </div>
@@ -127,7 +128,8 @@ export default function ClientDashboard() {
           </h2>
           <p className="text-gray-300 text-sm mb-4">
             Consentement donné le {new Date(profile.healthConsentAt).toLocaleDateString('fr-FR')}. Vous pouvez le
-            retirer à tout moment : vos données de santé seront effacées.
+            retirer à tout moment : vos données de santé seront effacées, ici et chez votre coach. Vous gardez votre
+            programme, mais votre coach ne pourra plus l'adapter à votre santé.
           </p>
           <button onClick={withdrawConsent} className="btn-outline text-sm">Retirer mon consentement</button>
         </section>

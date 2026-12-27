@@ -8,7 +8,10 @@ import { UserRole } from '../users/user.entity';
 import { CreateProgramDto } from './dto/create-program.dto';
 import { AddExerciseDto } from './dto/add-exercise.dto';
 import { SetDayTypeDto } from './dto/set-day-type.dto';
-import { toProgram } from '../common/views';
+import { UpdateExerciseVolumeDto } from './dto/update-exercise-volume.dto';
+import { SetDayTitleDto } from './dto/set-day-title.dto';
+import { CreateChangeRequestDto } from './dto/create-change-request.dto';
+import { toChangeRequest, toProgram } from '../common/views';
 
 @ApiTags('Programs')
 @Controller('programs')
@@ -58,6 +61,25 @@ export class ProgramsController {
     return toProgram(await this.programsService.sendToClient(req.user.id, id));
   }
 
+  @Post(':id/revise')
+  @HttpCode(200)
+  @Roles(UserRole.COACH)
+  @ApiOperation({ summary: 'Préparer une nouvelle version d\'un programme envoyé (le client garde l\'ancienne jusqu\'à l\'envoi)' })
+  @ApiParam({ name: 'id', type: Number })
+  @ApiResponse({ status: 409, description: 'Une version plus récente a déjà été envoyée' })
+  async revise(@Request() req, @Param('id', ParseIntPipe) id: number) {
+    return toProgram(await this.programsService.revise(req.user.id, id));
+  }
+
+  @Post(':id/change-requests')
+  @Roles(UserRole.CLIENT)
+  @ApiOperation({ summary: 'Demander une modification du programme reçu (notifie le coach par e-mail)' })
+  @ApiParam({ name: 'id', type: Number })
+  @ApiResponse({ status: 409, description: 'Une demande est déjà en attente' })
+  async requestChange(@Request() req, @Param('id', ParseIntPipe) id: number, @Body() dto: CreateChangeRequestDto) {
+    return toChangeRequest(await this.programsService.requestChange(req.user, id, dto));
+  }
+
   @Post('day/:dayId/exercises')
   @Roles(UserRole.COACH)
   @ApiOperation({ summary: "Ajouter un exercice à un jour d'un de ses programmes" })
@@ -73,6 +95,22 @@ export class ProgramsController {
   @ApiParam({ name: 'peId', type: Number })
   removeExercise(@Request() req, @Param('peId', ParseIntPipe) peId: number) {
     return this.programsService.removeExerciseFromDay(req.user.id, peId);
+  }
+
+  @Patch('day/exercise/:peId')
+  @Roles(UserRole.COACH)
+  @ApiOperation({ summary: "Changer les séries et répétitions d'un exercice" })
+  @ApiParam({ name: 'peId', type: Number })
+  updateExercise(@Request() req, @Param('peId', ParseIntPipe) peId: number, @Body() dto: UpdateExerciseVolumeDto) {
+    return this.programsService.updateExerciseVolume(req.user.id, peId, dto.sets, dto.reps);
+  }
+
+  @Patch('day/:dayId/title')
+  @Roles(UserRole.COACH)
+  @ApiOperation({ summary: "Donner un titre à un jour (ex. « Pull »)" })
+  @ApiParam({ name: 'dayId', type: Number })
+  setDayTitle(@Request() req, @Param('dayId', ParseIntPipe) dayId: number, @Body() dto: SetDayTitleDto) {
+    return this.programsService.setDayTitle(req.user.id, dayId, dto.title);
   }
 
   @Patch('day/:dayId/type')
