@@ -1,4 +1,4 @@
-import { InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
+import { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react';
 
 interface Common {
   id: string;
@@ -20,6 +20,16 @@ export function TextField({ id, label, hint, ...props }: Common & InputHTMLAttri
     <div>
       <Label id={id} label={label} required={props.required} />
       <input id={id} className="input-field" aria-describedby={hint ? `${id}-hint` : undefined} {...props} />
+      {hint && <p id={`${id}-hint`} className="text-xs text-gray-400 mt-1">{hint}</p>}
+    </div>
+  );
+}
+
+export function TextAreaField({ id, label, hint, ...props }: Common & TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return (
+    <div>
+      <Label id={id} label={label} required={props.required} />
+      <textarea id={id} className="input-field" aria-describedby={hint ? `${id}-hint` : undefined} {...props} />
       {hint && <p id={`${id}-hint`} className="text-xs text-gray-400 mt-1">{hint}</p>}
     </div>
   );

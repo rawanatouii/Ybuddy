@@ -4,6 +4,7 @@ import { DataSource, Repository } from 'typeorm';
 import { User, UserRole } from '../users/user.entity';
 import { Client } from '../clients/client.entity';
 import { Program } from '../programs/program.entity';
+import { MailService } from '../mail/mail.service';
 import { Request } from '../requests/request.entity';
 
 @Injectable()
@@ -14,6 +15,7 @@ export class AdminService {
     @InjectRepository(Program) private programRepo: Repository<Program>,
     @InjectRepository(Request) private requestRepo: Repository<Request>,
     @InjectDataSource() private dataSource: DataSource,
+    private mailService: MailService,
   ) {}
 
   async getStats() {
@@ -24,7 +26,7 @@ export class AdminService {
       this.programRepo.count(),
       this.requestRepo.count(),
     ]);
-    return { totalUsers, totalCoaches, totalClients, totalPrograms, totalRequests };
+    return { totalUsers, totalCoaches, totalClients, totalPrograms, totalRequests, mailStatus: this.mailService.status };
   }
 
   getAllUsers() {

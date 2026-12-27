@@ -48,12 +48,14 @@ export class InMemoryRepository {
     return (await this.find(options))[0] ?? null;
   }
 
-  async update(id: number, data: any) {
-    Object.assign(this.rows.find((r) => r.id === id), data);
+  /** Comme TypeORM : un identifiant ou des critères. */
+  async update(criteria: any, data: any) {
+    const where = typeof criteria === 'object' ? criteria : { id: criteria };
+    for (const row of this.rows) if (this.matches(this.expand(row), where)) Object.assign(row, data);
   }
 
-  async delete(id: number) {
-    this.rows = this.rows.filter((r) => r.id !== id);
+  async delete(ids: number | number[]) {
+    this.rows = this.rows.filter((r) => ![ids].flat().includes(r.id));
   }
 
   async deleteWhere(where: any) {

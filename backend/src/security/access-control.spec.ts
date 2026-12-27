@@ -10,6 +10,7 @@ describe('Sécurité — contrôle d\'accès (OWASP A01)', () => {
   let ctx: Awaited<ReturnType<typeof createTestApp>>;
   let coachA: any, coachB: any, clientA: any, clientB: any, admin: any;
   let clientId: number, requestId: number, programId: number, dayId: number, peId: number;
+  let v2: any;
 
   const profile = {
     name: 'Agathe',
@@ -74,6 +75,8 @@ describe('Sécurité — contrôle d\'accès (OWASP A01)', () => {
     ['GET', '/programs'],
     ['GET', '/programs/1'],
     ['POST', '/programs/1/send'],
+    ['POST', '/programs/1/revise'],
+    ['POST', '/programs/1/change-requests'],
     ['GET', '/exercises'],
     ['GET', '/admin/users'],
     ['GET', '/admin/stats'],
@@ -259,7 +262,7 @@ describe('Sécurité — contrôle d\'accès (OWASP A01)', () => {
 
     it('le coach auteur envoie, le client est notifié et consulte', async () => {
       expect((await ctx.call('POST', `/programs/${programId}/send`, coachA.token)).status).toBe(200);
-      expect(ctx.mail.notifyProgramSent).toHaveBeenCalledWith('client-a@secret.test');
+      expect(ctx.mail.notifyProgramSent).toHaveBeenCalledWith('client-a@secret.test', false);
       const res = await ctx.call('GET', `/programs/${programId}`, clientA.token);
       expect(res.status).toBe(200);
       expect(res.body.days[0].exercises[0].exercise.name).toBe('Squat');
@@ -280,10 +283,98 @@ describe('Sécurité — contrôle d\'accès (OWASP A01)', () => {
     });
   });
 
+  describe('modification d\'un programme envoyé', () => {
+    const change = { reason: 'pain', dayNumber: 1, message: 'Douleur-confidentielle au genou pendant le squat' };
+    const path = () => `/programs/${programId}/change-requests`;
+
+    it('seul le client destinataire peut demander une modification', async () => {
+      expect((await ctx.call('POST', path(), clientB.token, change)).status).toBe(404);
+      expect((await ctx.call('POST', path(), coachA.token, change)).status).toBe(403);
+      expect(ctx.changeRequests.rows).toHaveLength(0);
+    });
+
+    it.each([
+      ['un motif hors liste', { reason: 'pirate' }],
+      ['un message vide', { message: '             ' }],
+      ['un message trop long', { message: 'a'.repeat(1001) }],
+      ['un jour absent du programme', { dayNumber: 9 }],
+      ['un champ non prévu', { status: 'done' }],
+    ])('refuse %s', async (_label, wrong) => {
+      expect((await ctx.call('POST', path(), clientA.token, { ...change, ...(wrong as object) })).status).toBe(400);
+    });
+
+    it('enregistre la demande et prévient le coach, sans le contenu', async () => {
+      const res = await ctx.call('POST', path(), clientA.token, change);
+      expect(res.status).toBe(201);
+      expect(res.body.status).toBe('pending');
+      expect(ctx.mail.notifyChangeRequested).toHaveBeenCalledWith('coach-a@secret.test');
+      expect((await ctx.call('POST', path(), clientA.token, change)).status).toBe(409);
+    });
+
+    it('le coach lit la demande, l\'administrateur ne la voit pas', async () => {
+      const list = await ctx.call('GET', '/programs/coach/mine', coachA.token);
+      expect(list.body[0].pendingChange.message).toBe(change.message);
+      for (const url of ['/programs', `/programs/${programId}`]) {
+        expect((await ctx.call('GET', url, admin.token)).raw).not.toContain('Douleur-confidentielle');
+      }
+    });
+
+    it('un autre coach ou un client ne peut pas créer de nouvelle version', async () => {
+      expect((await ctx.call('POST', `/programs/${programId}/revise`, coachB.token)).status).toBe(404);
+      expect((await ctx.call('POST', `/programs/${programId}/revise`, clientA.token)).status).toBe(403);
+    });
+
+    it('le coach prépare une version 2, copie de la première', async () => {
+      const res = await ctx.call('POST', `/programs/${programId}/revise`, coachA.token);
+      v2 = res.body;
+      expect(res.status).toBe(200);
+      expect(v2).toMatchObject({ version: 2, sent: false, previousId: programId });
+      expect(v2.days[0].exercises[0]).toMatchObject({ sets: 4, reps: 12 });
+      expect(v2.pendingChange.message).toBe(change.message);
+      // Un second clic rouvre le même brouillon
+      expect((await ctx.call('POST', `/programs/${programId}/revise`, coachA.token)).body.id).toBe(v2.id);
+    });
+
+    it('le coach change les séries et le titre du jour, un autre coach non', async () => {
+      const exercise = `/programs/day/exercise/${v2.days[0].exercises[0].id}`;
+      const title = `/programs/day/${v2.days[0].id}/title`;
+      expect((await ctx.call('PATCH', exercise, coachB.token, { sets: 1, reps: 1 })).status).toBe(404);
+      expect((await ctx.call('PATCH', title, coachB.token, { title: 'Pirate' })).status).toBe(404);
+      expect((await ctx.call('PATCH', exercise, coachA.token, { sets: 0, reps: 8 })).status).toBe(400);
+      expect((await ctx.call('PATCH', title, coachA.token, { title: 'a'.repeat(61) })).status).toBe(400);
+      expect((await ctx.call('PATCH', exercise, coachA.token, { sets: 5, reps: 8 })).status).toBe(200);
+      expect((await ctx.call('PATCH', title, coachA.token, { title: ' Jambes ' })).body.title).toBe('Jambes');
+    });
+
+    it('le client garde la version 1 intacte tant que la version 2 n\'est pas envoyée', async () => {
+      const mine = (await ctx.call('GET', '/programs/client/mine', clientA.token)).body;
+      expect(mine).toHaveLength(1);
+      expect(mine[0].days[0].exercises[0].sets).toBe(4);
+      expect((await ctx.call('GET', `/programs/${v2.id}`, clientA.token)).status).toBe(404);
+    });
+
+    it('l\'envoi remplace la version 1, clôt la demande et prévient le client', async () => {
+      expect((await ctx.call('POST', `/programs/${v2.id}/send`, coachA.token)).status).toBe(200);
+      expect(ctx.mail.notifyProgramSent).toHaveBeenCalledWith('client-a@secret.test', true);
+      const mine = (await ctx.call('GET', '/programs/client/mine', clientA.token)).body;
+      expect(mine).toHaveLength(1);
+      expect(mine[0]).toMatchObject({ version: 2, pendingChange: null });
+      expect(mine[0].days[0]).toMatchObject({ title: 'Jambes' });
+      expect(mine[0].days[0].exercises[0]).toMatchObject({ sets: 5, reps: 8 });
+      expect(ctx.changeRequests.rows[0].status).toBe('done');
+    });
+
+    it('la version remplacée ne peut plus être ni révisée ni discutée', async () => {
+      expect((await ctx.call('POST', `/programs/${programId}/revise`, coachA.token)).status).toBe(409);
+      expect((await ctx.call('POST', path(), clientA.token, change)).status).toBe(409);
+    });
+  });
+
   it('les statistiques comptent les comptes par rôle', async () => {
     const res = await ctx.call('GET', '/admin/stats', admin.token);
     expect(res.body.totalCoaches).toBe(2);
-    expect(res.body.totalPrograms).toBe(1);
+    expect(res.body.totalPrograms).toBe(2);
+    expect(res.body.mailStatus).toBe('off');
   });
 
   // ── Journal de sécurité (OWASP A09) ─────────────────────────────────────────
@@ -329,6 +420,10 @@ describe('Sécurité — contrôle d\'accès (OWASP A01)', () => {
     const seenByCoach = await ctx.call('GET', `/clients/${clientId}`, coachA.token);
     expect(seenByCoach.raw).not.toContain('Asthme-confidentiel');
     expect((await ctx.call('POST', '/requests/coach-b', clientA.token)).status).toBe(400);
+    // Le texte des demandes de modification est effacé aussi, et aucune nouvelle n'est acceptée
+    expect(ctx.changeRequests.rows).toHaveLength(0);
+    const again = { reason: 'other', message: 'Une nouvelle demande après retrait' };
+    expect((await ctx.call('POST', `/programs/${v2.id}/change-requests`, clientA.token, again)).status).toBe(400);
   });
 
   // ── Vérification de l'adresse e-mail ────────────────────────────────────────

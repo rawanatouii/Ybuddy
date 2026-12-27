@@ -19,11 +19,13 @@ import { Exercise } from './exercises/exercise.entity';
 import { Program } from './programs/program.entity';
 import { ProgramDay } from './programs/program-day.entity';
 import { ProgramExercise } from './programs/program-exercise.entity';
+import { ProgramChangeRequest } from './programs/change-request.entity';
 import { Request } from './requests/request.entity';
 import { HealthController } from './health/health.controller';
 import { RequestLoggerMiddleware } from './common/request-logger.middleware';
 import { validateEnv } from './common/env.validation';
 import { InitialSchema1766400000000 } from './migrations/1766400000000-InitialSchema';
+import { ProgramVersions1766880000000 } from './migrations/1766880000000-ProgramVersions';
 
 @Module({
   imports: [
@@ -41,11 +43,11 @@ import { InitialSchema1766400000000 } from './migrations/1766400000000-InitialSc
         username: config.get('DB_USERNAME'),
         password: config.get('DB_PASSWORD'),
         database: config.get('DB_DATABASE'),
-        entities: [User, Client, Exercise, Program, ProgramDay, ProgramExercise, Request],
+        entities: [User, Client, Exercise, Program, ProgramDay, ProgramExercise, ProgramChangeRequest, Request],
         // Le schéma n'est synchronisé automatiquement qu'en développement.
         // En production, seules les migrations versionnées modifient la base.
         synchronize: config.get('NODE_ENV') !== 'production',
-        migrations: [InitialSchema1766400000000],
+        migrations: [InitialSchema1766400000000, ProgramVersions1766880000000],
         migrationsRun: config.get('NODE_ENV') === 'production',
       }),
       inject: [ConfigService],

@@ -5,6 +5,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import Spinner from '../components/Spinner';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { Users, Plus, Check, X, Clock, Calendar, Copy } from 'lucide-react';
+import { CHANGE_REASONS } from '../labels';
 import toast from 'react-hot-toast';
 
 export default function CoachDashboard() {
@@ -46,6 +47,15 @@ export default function CoachDashboard() {
     }
   };
 
+  const reviseProgram = async (programId: number) => {
+    try {
+      const { data } = await programsApi.revise(programId);
+      navigate(`/coach/program/${data.id}`);
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Modification impossible, réessayez');
+    }
+  };
+
   const copyLink = () => {
     const url = `${window.location.origin}/apply/${user?.slug}`;
     navigator.clipboard.writeText(url).then(
@@ -57,6 +67,8 @@ export default function CoachDashboard() {
   if (loading) return <Spinner />;
 
   const pendingRequests = requests.filter((r) => r.status === 'pending');
+  // Un programme et la nouvelle version en préparation comptent pour un seul
+  const programCount = programs.filter((p) => !programs.some((next) => next.previousId === p.id)).length;
   const approvedRequests = requests.filter((r) => r.status === 'approved');
 
   return (
@@ -86,7 +98,7 @@ export default function CoachDashboard() {
         {[
           { label: 'En attente', value: pendingRequests.length, icon: Clock, color: 'text-yellow-400' },
           { label: 'Clients', value: approvedRequests.length, icon: Users, color: 'text-green-400' },
-          { label: 'Programmes', value: programs.length, icon: Calendar, color: 'text-gold-400' },
+          { label: 'Programmes', value: programCount, icon: Calendar, color: 'text-gold-400' },
         ].map(({ label, value, icon: Icon, color }) => (
           <div key={label} className="card text-center">
             <Icon className={`w-6 h-6 ${color} mx-auto mb-2`} aria-hidden="true" />
@@ -154,13 +166,19 @@ export default function CoachDashboard() {
                     <div>
                       <p className="font-semibold text-white">{r.client?.name}</p>
                       <p className="text-gray-400 text-sm">{r.client?.goal} · {r.client?.workoutFrequency} fois par semaine</p>
+                      {clientProgram?.pendingChange && (
+                        <p className="text-yellow-400 text-sm mt-1">Modification demandée : {CHANGE_REASONS[clientProgram.pendingChange.reason]}</p>
+                      )}
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {clientProgram ? (
                         <Link to={`/coach/program/${clientProgram.id}`} className="btn-outline text-sm">
-                          {clientProgram.sent ? 'Voir le programme' : 'Modifier le programme'}
+                          {clientProgram.sent ? 'Voir le programme' : 'Continuer le programme'}
                         </Link>
                       ) : null}
+                      {clientProgram?.sent && (
+                        <button onClick={() => reviseProgram(clientProgram.id)} className="btn-outline text-sm">Modifier le programme</button>
+                      )}
                       {(!clientProgram || clientProgram.sent) && (
                         <button
                           onClick={() => createProgram(r.client.id)}

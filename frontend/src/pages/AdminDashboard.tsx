@@ -121,6 +121,14 @@ export default function AdminDashboard() {
       </div>
 
       {/* Stats tab */}
+      {tab === 'stats' && stats && stats.mailStatus !== 'ok' && (
+        <p role="alert" className="card border-yellow-500/40 text-yellow-400 mb-6">
+          {stats.mailStatus === 'off'
+            ? "E-mails désactivés : le serveur SMTP n'est pas configuré. Aucun message ne part et les adresses ne sont pas vérifiées."
+            : "E-mails en échec : le serveur SMTP refuse la connexion ou l'envoi. Consultez les logs de l'API."}
+        </p>
+      )}
+
       {tab === 'stats' && stats && (
         <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
           {[

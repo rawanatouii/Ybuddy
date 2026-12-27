@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { programsApi } from '../services/api';
 import { ArrowLeft, Dumbbell, BedDouble, ChevronDown, ChevronUp } from 'lucide-react';
 import ExerciseModal from '../components/ExerciseModal';
+import { ChangeRequestForm, ChangeRequestSummary } from '../components/ChangeRequest';
 import Spinner from '../components/Spinner';
 import { MUSCLE_LABELS } from '../labels';
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -15,9 +16,9 @@ export default function ProgramViewPage() {
   const [loading, setLoading] = useState(true);
   const [modalEx, setModalEx] = useState<any>(null);
 
-  useEffect(() => {
-    programsApi.getById(+id!).then((r) => setProgram(r.data)).catch(() => setProgram(null)).finally(() => setLoading(false));
-  }, [id]);
+  const load = () => programsApi.getById(+id!).then((r) => setProgram(r.data));
+
+  useEffect(() => { load().catch(() => setProgram(null)).finally(() => setLoading(false)); }, [id]);
 
   if (loading) return <Spinner />;
   if (!program) return <div className="text-center text-gray-400 pt-20">Programme introuvable.</div>;
@@ -33,8 +34,12 @@ export default function ProgramViewPage() {
 
       <div className="card border-gold-500/30 mb-8">
         <h1 className="text-2xl font-bold text-white mb-1">Votre programme d'entraînement</h1>
-        <p className="text-gray-400 text-sm">Par {program.coach?.publicProfileName || program.coach?.name} · {program.duration}</p>
+        <p className="text-gray-400 text-sm">Par {program.coach?.publicProfileName || program.coach?.name} · {program.duration}{program.version > 1 && ` · Version ${program.version}`}</p>
       </div>
+
+      {program.pendingChange
+        ? <ChangeRequestSummary change={program.pendingChange} title="Modification demandée, votre coach va répondre" />
+        : !program.archived && <ChangeRequestForm program={program} onSent={load} />}
 
       <div className="space-y-3">
         {sortedDays.map((day: any, idx: number) => (
@@ -44,11 +49,11 @@ export default function ProgramViewPage() {
               aria-expanded={day.type === 'rest' ? undefined : openDay === idx}
               onClick={() => setOpenDay(openDay === idx ? null : idx)}
             >
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3 text-left">
                 {day.type === 'rest'
                   ? <BedDouble className="w-5 h-5 text-blue-400" aria-hidden="true" />
                   : <Dumbbell className="w-5 h-5 text-gold-500" aria-hidden="true" />}
-                <span className="font-semibold text-white">Jour {day.dayNumber}</span>
+                <span className="font-semibold text-white">Jour {day.dayNumber}{day.title && ` : ${day.title}`}</span>
                 <span className={`badge ${day.type === 'rest' ? 'badge-gray' : 'badge-gold'}`}>
                   {day.type === 'rest' ? 'Repos' : `${day.exercises?.length || 0} exercice(s)`}
                 </span>

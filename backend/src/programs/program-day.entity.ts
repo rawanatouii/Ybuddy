@@ -22,6 +22,10 @@ export class ProgramDay {
   @Column({ type: 'enum', enum: DayType, default: DayType.WORKOUT })
   type: DayType;
 
+  /** Titre libre choisi par le coach : « Pull », « Jambes »… */
+  @Column({ type: 'varchar', length: 60, nullable: true })
+  title: string;
+
   @OneToMany(() => ProgramExercise, (pe) => pe.programDay, { cascade: true, eager: true })
   exercises: ProgramExercise[];
 }

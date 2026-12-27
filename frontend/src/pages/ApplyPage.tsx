@@ -12,6 +12,7 @@ const ACTIVITY = ['Sédentaire', 'Légèrement actif', 'Modérément actif', 'Tr
 const DIETS = ['Classique', 'Végétarien', 'Végan', 'Restauration rapide', 'Cétogène', 'Méditerranéen'];
 const DISEASES = ['Aucune', 'Diabète', 'Hypertension', 'Asthme', 'Problème cardiaque', 'Autre'];
 const INJURIES = ['Aucune', 'Genou', 'Dos', 'Épaule', 'Cheville', 'Autre'];
+const OTHER = 'Autre';
 const FREQ = [3, 4, 5];
 const STEPS = ['Informations personnelles', 'Santé et objectifs', 'Mode de vie et consentement'];
 
@@ -29,7 +30,7 @@ export default function ApplyPage() {
   const [form, setForm] = useState({
     name: '', age: '', height: '', weight: '', work: '', goal: GOALS[0],
     diseases: DISEASES[0], injuries: INJURIES[0], activityLevel: ACTIVITY[0],
-    diet: DIETS[0], workoutFrequency: 3, healthConsent: false,
+    diseasesOther: '', injuriesOther: '', diet: DIETS[0], workoutFrequency: 3, healthConsent: false,
   });
 
   usePageTitle('Demande de coaching');
@@ -54,8 +55,11 @@ export default function ApplyPage() {
     setLoading(true);
     setError('');
     try {
+      const { diseasesOther, injuriesOther, ...profile } = form;
       await clientsApi.saveProfile({
-        ...form,
+        ...profile,
+        diseases: form.diseases === OTHER ? `Autre : ${diseasesOther.trim()}` : form.diseases,
+        injuries: form.injuries === OTHER ? `Autre : ${injuriesOther.trim()}` : form.injuries,
         work: form.work || undefined,
         age: Number(form.age),
         height: form.height ? Number(form.height) : undefined,
@@ -176,6 +180,12 @@ export default function ApplyPage() {
                   <SelectField id="apply-injuries" label="Blessure" value={form.injuries} onChange={set('injuries')}>
                     {INJURIES.map((i) => <option key={i}>{i}</option>)}
                   </SelectField>
+                  {form.diseases === OTHER && (
+                    <TextField id="apply-diseases-other" label="Précisez le problème de santé" value={form.diseasesOther} onChange={set('diseasesOther')} required pattern=".*\S.*" maxLength={200} />
+                  )}
+                  {form.injuries === OTHER && (
+                    <TextField id="apply-injuries-other" label="Précisez la blessure" value={form.injuriesOther} onChange={set('injuriesOther')} required pattern=".*\S.*" maxLength={200} />
+                  )}
                 </div>
               )}
 

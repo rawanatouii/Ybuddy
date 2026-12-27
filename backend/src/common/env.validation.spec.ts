@@ -24,6 +24,13 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...valid, ADMIN_EMAIL: 'a@b.fr', ADMIN_PASSWORD: 'admin' })).toThrow('ADMIN_PASSWORD');
   });
 
+  it('refuse une configuration SMTP incomplète ou laissée à sa valeur d\'exemple', () => {
+    const smtp = { SMTP_HOST: 'smtp.test', SMTP_USER: 'u', SMTP_PASS: 'p', SMTP_FROM: 'Ybuddy <contact@ybuddy.fr>' };
+    expect(validateEnv({ ...valid, ...smtp }).SMTP_HOST).toBe('smtp.test');
+    expect(() => validateEnv({ ...valid, ...smtp, SMTP_PASS: '' })).toThrow('SMTP_PASS');
+    expect(() => validateEnv({ ...valid, ...smtp, SMTP_FROM: 'Ybuddy <no-reply@example.com>' })).toThrow('SMTP_FROM');
+  });
+
   it('exige HTTPS en production', () => {
     expect(() => validateEnv({ ...valid, NODE_ENV: 'production', FRONTEND_URL: 'http://ybuddy.fr' })).toThrow('https');
   });

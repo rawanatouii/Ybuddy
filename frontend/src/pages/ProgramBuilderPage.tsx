@@ -1,15 +1,72 @@
-import { useEffect, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { programsApi, exercisesApi } from '../services/api';
-import { ArrowLeft, Dumbbell, BedDouble, Plus, Trash2, Send, Filter } from 'lucide-react';
+import { ArrowLeft, Dumbbell, BedDouble, Plus, Trash2, Send, Filter, Pencil } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ExerciseModal from '../components/ExerciseModal';
+import ClientPanel from '../components/ClientPanel';
+import { ChangeRequestSummary } from '../components/ChangeRequest';
 import Spinner from '../components/Spinner';
 import { TextField } from '../components/Field';
 import { MUSCLE_GROUPS, MUSCLE_LABELS } from '../labels';
 import { usePageTitle } from '../hooks/usePageTitle';
 
+const errorText = (err: any, fallback: string) => [].concat(err.response?.data?.message || fallback).join('. ');
+
+/** Séries et répétitions d'un exercice, enregistrées dès que le coach quitte le champ. */
+function VolumeEditor({ pe, onSave }: { pe: any; onSave: (sets: number, reps: number) => Promise<void> }) {
+  const [sets, setSets] = useState(String(pe.sets));
+  const [reps, setReps] = useState(String(pe.reps));
+
+  const save = async () => {
+    if (Number(sets) === pe.sets && Number(reps) === pe.reps) return;
+    try {
+      await onSave(Number(sets), Number(reps));
+    } catch {
+      setSets(String(pe.sets));
+      setReps(String(pe.reps));
+    }
+  };
+  const field = (label: string, value: string, max: number, change: (v: string) => void) => (
+    <label className="flex items-center gap-1.5 text-xs text-gray-300">
+      <input
+        type="number" min={1} max={max} value={value} aria-label={`${label}, ${pe.exercise.name}`}
+        onChange={(e) => change(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+        className="input-field !w-16 !px-2 !py-1 text-sm"
+      />
+      <span aria-hidden="true">{label.toLowerCase()}</span>
+    </label>
+  );
+
+  return (
+    <div className="flex flex-wrap gap-x-3 gap-y-1 mt-1">
+      {field('Séries', sets, 20, setSets)}
+      {field('Répétitions', reps, 200, setReps)}
+    </div>
+  );
+}
+
+/** Titre libre du jour, enregistré dès que le coach quitte le champ. */
+function DayTitleEditor({ day, onSave }: { day: any; onSave: (title: string) => Promise<void> }) {
+  const [title, setTitle] = useState(day.title ?? '');
+  return (
+    <div className="mb-3">
+      <TextField
+        id="day-title" label={`Titre du jour ${day.dayNumber}`} placeholder="Pull, jambes, cardio" maxLength={60} value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        onBlur={() => { if (title.trim() !== (day.title ?? '')) onSave(title).catch(() => setTitle(day.title ?? '')); }}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+      />
+    </div>
+  );
+}
+
 export default function ProgramBuilderPage() {
+  const navigate = useNavigate();
+  // Enregistrements en cours : l'envoi l'attend, sinon la modification faite juste avant serait perdue
+  const lastSave = useRef<Promise<boolean>>(Promise.resolve(true));
   const { id } = useParams<{ id: string }>();
   const [program, setProgram] = useState<any>(null);
   const [exercises, setExercises] = useState<any[]>([]);
@@ -32,7 +89,7 @@ export default function ProgramBuilderPage() {
     setExercises(exs.data);
   };
 
-  useEffect(() => { load().catch(() => setProgram(null)).finally(() => setLoading(false)); }, [id]);
+  useEffect(() => { setLoading(true); setActiveDay(0); load().catch(() => setProgram(null)).finally(() => setLoading(false)); }, [id]);
 
   const toggleDayType = async (day: any) => {
     const newType = day.type === 'rest' ? 'workout' : 'rest';
@@ -55,6 +112,28 @@ export default function ProgramBuilderPage() {
     finally { setAddingEx(null); }
   };
 
+  const persist = async (request: Promise<unknown>, fallback: string) => {
+    const saving = request.then(load);
+    const previous = lastSave.current;
+    const tracked: Promise<boolean> = saving.then(() => previous, () => false);
+    lastSave.current = tracked;
+    // Une fois terminé, un échec déjà affiché ne doit pas bloquer l'envoi suivant
+    tracked.then(() => { if (lastSave.current === tracked) lastSave.current = Promise.resolve(true); });
+    try {
+      await saving;
+    } catch (err: any) {
+      toast.error(errorText(err, fallback));
+      throw err;
+    }
+  };
+
+  const reviseProgram = async () => {
+    try {
+      const { data } = await programsApi.revise(+id!);
+      navigate(`/coach/program/${data.id}`);
+    } catch (err: any) { toast.error(errorText(err, 'Modification impossible, réessayez')); }
+  };
+
   const removeExercise = async (peId: number) => {
     try {
       await programsApi.removeExercise(peId);
@@ -63,7 +142,10 @@ export default function ProgramBuilderPage() {
   };
 
   const sendProgram = async () => {
-    if (!confirm('Envoyer ce programme ? Il sera verrouillé et ne pourra plus être modifié.')) return;
+    if (!(await lastSave.current)) return; // l'erreur est déjà affichée, le coach vérifie avant de renvoyer
+    if (!confirm(program.version > 1
+      ? 'Envoyer cette nouvelle version ? Elle remplacera le programme actuel du client.'
+      : 'Envoyer ce programme au client ? Pour le changer ensuite, vous créerez une nouvelle version.')) return;
     setSending(true);
     try {
       await programsApi.send(+id!);
@@ -89,7 +171,7 @@ export default function ProgramBuilderPage() {
             <ArrowLeft className="w-5 h-5" aria-hidden="true" />
           </Link>
           <div>
-            <h1 className="text-xl font-bold text-white">Création de programme</h1>
+            <h1 className="text-xl font-bold text-white">{program.version > 1 ? `Programme, version ${program.version}` : 'Création de programme'}</h1>
             <p className="text-gray-400 text-sm">Client : {program.client?.name} · {program.duration}</p>
           </div>
         </div>
@@ -98,9 +180,19 @@ export default function ProgramBuilderPage() {
             {sending ? <div className="w-4 h-4 border-2 border-navy-900 border-t-transparent rounded-full animate-spin" /> : <><Send className="w-4 h-4" aria-hidden="true" /> Envoyer au client</>}
           </button>
         ) : (
-          <span className="badge-green text-sm px-4 py-2">Envoyé et verrouillé</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="badge-green text-sm px-4 py-2">Envoyé au client</span>
+            {!program.archived && (
+              <button onClick={reviseProgram} className="btn-gold flex items-center gap-2">
+                <Pencil className="w-4 h-4" aria-hidden="true" /> Modifier le programme
+              </button>
+            )}
+          </div>
         )}
       </div>
+
+      {program.pendingChange && <ChangeRequestSummary change={program.pendingChange} title="Modification demandée par le client" />}
+      {program.client && <ClientPanel clientId={program.client.id} />}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left: Day calendar */}
@@ -126,7 +218,7 @@ export default function ProgramBuilderPage() {
                     {day.type === 'rest'
                       ? <BedDouble className="w-4 h-4 text-blue-400" aria-hidden="true" />
                       : <Dumbbell className="w-4 h-4 text-gold-500" aria-hidden="true" />}
-                    <span className="text-sm font-medium text-white">Jour {day.dayNumber}</span>
+                    <span className="text-sm font-medium text-white break-words min-w-0">Jour {day.dayNumber}{day.title && ` : ${day.title}`}</span>
                     <span className={`text-xs ${day.type === 'rest' ? 'text-blue-400' : 'text-gold-400'}`}>
                       {day.type === 'rest' ? 'Repos' : `${day.exercises?.length || 0} exercice(s)`}
                     </span>
@@ -151,6 +243,12 @@ export default function ProgramBuilderPage() {
           <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">
             Exercices du jour {currentDay?.dayNumber}
           </h2>
+          {currentDay && !program.sent && (
+            <DayTitleEditor
+              key={currentDay.id} day={currentDay}
+              onSave={(title) => persist(programsApi.setDayTitle(currentDay.id, title), "Le titre n'a pas été enregistré")}
+            />
+          )}
           {currentDay?.type === 'rest' ? (
             <div className="card text-center py-10 text-gray-400">
               <BedDouble className="w-10 h-10 mx-auto mb-3 text-blue-400" aria-hidden="true" />
@@ -177,7 +275,14 @@ export default function ProgramBuilderPage() {
                   </button>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-white truncate">{pe.exercise.name}</p>
-                    <p className="text-xs text-gold-400">{pe.sets} séries de {pe.reps}</p>
+                    {program.sent ? (
+                      <p className="text-xs text-gold-400">{pe.sets} séries de {pe.reps}</p>
+                    ) : (
+                      <VolumeEditor
+                        pe={pe}
+                        onSave={(sets, reps) => persist(programsApi.updateExercise(pe.id, { sets, reps }), "Les séries n'ont pas été enregistrées")}
+                      />
+                    )}
                   </div>
                   {!program.sent && (
                     <button onClick={() => removeExercise(pe.id)} aria-label={`Retirer ${pe.exercise.name}`} className="text-red-400 hover:text-red-300 transition-colors p-1">
