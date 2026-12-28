@@ -4,12 +4,14 @@ import { useAuth } from '../contexts/AuthContext';
 import { Dumbbell, Mail, Lock, User, Briefcase, Eye, EyeOff, MailCheck } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { usePageTitle } from '../hooks/usePageTitle';
-import { safeRedirect } from '../safeRedirect';
+import { coachOf, safeRedirect } from '../safeRedirect';
 
 export default function RegisterPage() {
   const { register } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  const redirect = params.get('redirect');
+  const loginUrl = redirect ? `/login?redirect=${encodeURIComponent(redirect)}` : '/login';
   const [error, setError] = useState('');
   usePageTitle('Inscription');
   const [role, setRole] = useState<'CLIENT' | 'COACH'>('CLIENT');
@@ -33,18 +35,18 @@ export default function RegisterPage() {
         password: form.password,
         name: form.name,
         role,
+        // Page du coach à rouvrir après la confirmation, même sur un autre appareil
+        applyTo: role === 'CLIENT' ? coachOf(redirect) : undefined,
         // Champs réservés aux coachs, envoyés seulement s'ils sont remplis
         ...(role === 'COACH' && form.slug ? { slug: form.slug } : {}),
         ...(role === 'COACH' && form.publicProfileName ? { publicProfileName: form.publicProfileName } : {}),
       });
       if (mustVerify) {
-        // Pour revenir à la page du coach après la confirmation
-        localStorage.setItem('afterVerification', safeRedirect(params.get('redirect')));
         setEmailSent(true);
         return;
       }
       toast.success('Compte créé');
-      navigate(safeRedirect(params.get('redirect')));
+      navigate(safeRedirect(redirect));
     } catch (err: any) {
       const message = err.response?.data?.message;
       setError(Array.isArray(message) ? message.join('. ') : message || 'Inscription impossible, réessayez plus tard.');
@@ -62,7 +64,7 @@ export default function RegisterPage() {
           Un lien vient d'être envoyé à <span className="text-gold-400">{form.email}</span>. Il est valable 24 heures.
         </p>
         <p className="text-gray-400 text-sm mb-6">Rien reçu ? Vérifiez les indésirables, puis connectez-vous pour recevoir un nouveau lien.</p>
-        <Link to="/login" className="btn-outline inline-block">Aller à la connexion</Link>
+        <Link to={loginUrl} className="btn-outline inline-block">Aller à la connexion</Link>
       </div>
     </main>
   );
@@ -230,7 +232,7 @@ export default function RegisterPage() {
 
         <p className="text-center text-gray-400 mt-6">
           Déjà un compte ?{' '}
-          <Link to="/login" className="text-gold-400 hover:text-gold-300 font-medium">Se connecter</Link>
+          <Link to={loginUrl} className="text-gold-400 hover:text-gold-300 font-medium">Se connecter</Link>
         </p>
       </div>
     </main>

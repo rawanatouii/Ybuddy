@@ -59,11 +59,13 @@ export class MailService implements OnModuleInit {
     return !!this.transporter;
   }
 
-  sendVerification(email: string, token: string) {
+  /** `applyTo` : coach dont le client a ouvert le lien. Il est dans l'e-mail, qui peut être ouvert sur un autre appareil. */
+  sendVerification(email: string, token: string, applyTo?: string) {
+    const link = `${this.appUrl}/verify-email?token=${token}${applyTo ? `&coach=${applyTo}` : ''}`;
     return this.send(
       email,
       'Confirmez votre adresse e-mail',
-      `Bienvenue sur Ybuddy. Confirmez votre adresse : ${this.appUrl}/verify-email?token=${token}\n\nCe lien est valable 24 heures. Si vous n'avez pas créé de compte, ignorez ce message.`,
+      `Bienvenue sur Ybuddy. Confirmez votre adresse : ${link}\n\nCe lien est valable 24 heures. Si vous n'avez pas créé de compte, ignorez ce message.`,
     );
   }
 

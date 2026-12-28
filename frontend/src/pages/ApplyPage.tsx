@@ -39,6 +39,11 @@ export default function ApplyPage() {
     coachesApi.getBySlug(slug!).then((r) => setCoach(r.data)).catch(() => setNotFound(true));
   }, [slug]);
 
+  // Le nom donné à l'inscription est repris, et reste modifiable
+  useEffect(() => {
+    if (user?.name) setForm((f) => (f.name ? f : { ...f, name: user.name! }));
+  }, [user]);
+
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
 

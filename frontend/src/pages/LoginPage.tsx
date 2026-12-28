@@ -4,7 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { Dumbbell, Mail, Lock, Eye, EyeOff } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { usePageTitle } from '../hooks/usePageTitle';
-import { safeRedirect } from '../safeRedirect';
+import { coachOf, safeRedirect } from '../safeRedirect';
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -22,7 +22,7 @@ export default function LoginPage() {
     setLoading(true);
     setError('');
     try {
-      await login(email, password);
+      await login(email, password, coachOf(params.get('redirect')));
       toast.success('Connexion réussie');
       navigate(safeRedirect(params.get('redirect')));
     } catch (err: any) {

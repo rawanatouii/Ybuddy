@@ -12,7 +12,7 @@ interface User {
 interface AuthContextType {
   user: User | null;
   token: string | null;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, applyTo?: string) => Promise<void>;
   /** Renvoie true si le compte doit d'abord être confirmé par e-mail. */
   register: (data: object) => Promise<boolean>;
   verifyEmail: (token: string) => Promise<void>;
@@ -42,8 +42,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(data.user);
   };
 
-  const login = async (email: string, password: string) => {
-    const { data } = await authApi.login(email, password);
+  const login = async (email: string, password: string, applyTo?: string) => {
+    const { data } = await authApi.login(email, password, applyTo);
     openSession(data);
   };
 

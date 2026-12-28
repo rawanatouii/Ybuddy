@@ -35,6 +35,13 @@ describe('MailService', () => {
     expect(sendMail.mock.calls[0][0].text).toContain('https://ybuddy.test/verify-email?token=abc');
   });
 
+  it('garde la page du coach dans le lien de confirmation', async () => {
+    sendMail.mockResolvedValue({});
+    const service = build({ SMTP_HOST: 'smtp.test', FRONTEND_URL: 'https://ybuddy.test' });
+    await service.sendVerification('a@test.fr', 'abc', 'jade-fit');
+    expect(sendMail.mock.calls[0][0].text).toContain('/verify-email?token=abc&coach=jade-fit');
+  });
+
   it('adapte le message à la réponse du coach', async () => {
     sendMail.mockResolvedValue({});
     const service = build({ SMTP_HOST: 'smtp.test' });

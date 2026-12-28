@@ -440,17 +440,24 @@ describe('Sécurité — contrôle d\'accès (OWASP A01)', () => {
     });
 
     it('l\'inscription envoie un lien et ne donne aucun jeton de session', async () => {
-      const res = await ctx.call('POST', '/auth/register', undefined, { ...account, role: 'COACH' });
+      const res = await ctx.call('POST', '/auth/register', undefined, { ...account, role: 'CLIENT', applyTo: 'coach-a' });
       expect(res.status).toBe(201);
+      expect(ctx.mail.sendVerification.mock.calls[0][2]).toBe('coach-a');
       expect(res.body).toEqual({ verificationRequired: true });
       token = ctx.mail.sendVerification.mock.calls[0][1];
       expect(ctx.users.rows.find((u) => u.email === account.email).verificationTokenHash).not.toBe(token);
     });
 
     it('la connexion est refusée et un nouveau lien remplace l\'ancien', async () => {
-      expect((await ctx.call('POST', '/auth/login', undefined, account)).status).toBe(403);
+      expect((await ctx.call('POST', '/auth/login', undefined, { ...account, applyTo: 'coach-a' })).status).toBe(403);
+      expect(ctx.mail.sendVerification.mock.calls[1][2]).toBe('coach-a');
       expect((await ctx.call('POST', '/auth/verify-email', undefined, { token })).status).toBe(400);
       token = ctx.mail.sendVerification.mock.calls[1][1];
+    });
+
+    it('refuse une page de retour qui n\'est pas un nom de coach', async () => {
+      const body = { ...account, email: 'autre@test.fr', role: 'CLIENT', applyTo: 'x&redirect=https://pirate.test' };
+      expect((await ctx.call('POST', '/auth/register', undefined, body)).status).toBe(400);
     });
 
     it('refuse un lien expiré', async () => {

@@ -41,5 +41,9 @@ export class RegisterDto {
   @IsString()
   @MaxLength(100)
   publicProfileName?: string;
-}
 
+  @ApiPropertyOptional({ example: 'jade-fit', description: 'Coach dont le client a ouvert le lien, pour y revenir après confirmation' })
+  @IsOptional()
+  @Matches(/^[a-z0-9-]{3,30}$/)
+  applyTo?: string;
+}
