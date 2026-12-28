@@ -2,6 +2,12 @@
 
 Format [Keep a Changelog](https://keepachangelog.com/fr/), versionnement [SemVer](https://semver.org/lang/fr/).
 
+## [1.3.1] - Décembre 2026
+
+### Corrigé
+- Le client qui s'inscrit depuis le lien d'un coach arrive sur son formulaire après la confirmation, même si l'e-mail est ouvert sur un autre appareil ou navigateur
+- Le nom donné à l'inscription est repris dans le formulaire de demande
+
 ## [1.3.0] - Décembre 2026
 
 ### Ajouté

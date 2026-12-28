@@ -26,7 +26,7 @@ api.interceptors.response.use(
 export default api;
 
 export const authApi = {
-  login: (email: string, password: string) => api.post('/auth/login', { email, password }),
+  login: (email: string, password: string, applyTo?: string) => api.post('/auth/login', { email, password, applyTo }),
   register: (data: object) => api.post('/auth/register', data),
   verifyEmail: (token: string) => api.post('/auth/verify-email', { token }),
   me: () => api.get('/auth/me'),

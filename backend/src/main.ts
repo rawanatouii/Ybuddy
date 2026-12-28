@@ -37,7 +37,7 @@ async function bootstrap() {
     const config = new DocumentBuilder()
       .setTitle('Ybuddy API')
       .setDescription('API de la plateforme de coaching Ybuddy')
-      .setVersion('1.3.0')
+      .setVersion('1.3.1')
       .addBearerAuth()
       .build();
     SwaggerModule.setup('api/docs', app, SwaggerModule.createDocument(app, config));

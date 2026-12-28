@@ -63,7 +63,7 @@ export class AuthService {
     }
     this.securityLogger.registerSuccess(user.id, user.role, ip);
     if (!user.isVerified) {
-      await this.sendVerification(user);
+      await this.sendVerification(user, dto.applyTo);
       return { verificationRequired: true };
     }
     return { verificationRequired: false, ...this.signToken(user) };
@@ -84,7 +84,7 @@ export class AuthService {
     // Vérifié après le mot de passe : un tiers ne peut pas savoir si un compte est actif
     if (!user.isVerified) {
       this.securityLogger.loginFailure(dto.email, ip, 'email_not_verified');
-      await this.sendVerification(user);
+      await this.sendVerification(user, dto.applyTo);
       throw new ForbiddenException('Adresse e-mail non confirmée. Un nouveau lien vient de vous être envoyé.');
     }
     this.securityLogger.loginSuccess(user.id, ip);
@@ -109,13 +109,13 @@ export class AuthService {
     return this.signToken(user);
   }
 
-  private async sendVerification(user: User) {
+  private async sendVerification(user: User, applyTo?: string) {
     const token = randomBytes(32).toString('hex');
     await this.userRepo.update(user.id, {
       verificationTokenHash: sha256(token),
       verificationExpiresAt: new Date(Date.now() + VERIFICATION_TTL_MS),
     });
-    await this.mailService.sendVerification(user.email, token);
+    await this.mailService.sendVerification(user.email, token, applyTo);
   }
 
   private signToken(user: User) {
